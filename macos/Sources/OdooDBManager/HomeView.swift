@@ -461,7 +461,11 @@ struct DatabaseMenu: View {
         Button("Repair") { store.repair(name) }
         Button("Neutralize") { store.neutralize(name) }
         Divider()
-        Button("Duplicate…") { NamePrompt.ask(title: "Duplicate \(name)", placeholder: "\(name)-copy", action: "Duplicate") { store.duplicate(name, as: $0) } }
+        Button("Duplicate…") {
+            DuplicatePrompt.ask(source: name) { new, anonymize, keepFilestore in
+                store.duplicate(name, as: new, anonymize: anonymize, keepFilestore: keepFilestore)
+            }
+        }
         Button("Rename…") { NamePrompt.ask(title: "Rename \(name)", placeholder: name, action: "Rename") { new in Task { _ = await store.rename(name, to: new) } } }
         Button("Edit Launch Script…") { store.editScript(name) }
         Button("Copy Name") { copyToPasteboard(name) }
@@ -564,6 +568,43 @@ struct SelectionBar: View {
 }
 
 /// Small native text prompt (works from menus, where sheets cannot be attached).
+/// Name of the copy, plus "Anonymize the copy" (which unticks "Copy the filestore" by default).
+@MainActor
+final class DuplicatePrompt: NSObject {
+    private let anonymize = NSButton(checkboxWithTitle: "Anonymize the copy (no personal data, admin / admin)", target: nil, action: nil)
+    private let filestore = NSButton(checkboxWithTitle: "Copy the filestore (attachments, invoice PDFs)", target: nil, action: nil)
+
+    @objc private func anonymizeChanged() {
+        filestore.state = anonymize.state == .on ? .off : .on
+    }
+
+    static func ask(source: String, completion: @escaping (String, Bool, Bool) -> Void) {
+        let prompt = DuplicatePrompt()
+        let alert = NSAlert()
+        alert.messageText = "Duplicate \(source)"
+        alert.informativeText = "Letters, digits, '-', '_' and '.'. Anonymizing only changes the copy, never \(source)."
+        alert.addButton(withTitle: "Duplicate")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = "\(source)-copy"
+        prompt.anonymize.target = prompt
+        prompt.anonymize.action = #selector(anonymizeChanged)
+        prompt.filestore.state = .on
+        let stack = NSStackView(views: [field, prompt.anonymize, prompt.filestore])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 80)
+        field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = field
+        if alert.runModal() == .alertFirstButtonReturn {
+            let v = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if !v.isEmpty { completion(v, prompt.anonymize.state == .on, prompt.filestore.state == .on) }
+        }
+    }
+}
+
 enum NamePrompt {
     @MainActor
     static func ask(title: String, placeholder: String, action: String, completion: @escaping (String) -> Void) {

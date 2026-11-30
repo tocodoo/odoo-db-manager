@@ -450,8 +450,16 @@ final class Store {
         await perform("Neutralize \(db)", db: db, busyLabel: "Neutralizing…", args: ["neutralize", db]) { _ in "\(db) neutralized" } != nil
     }
 
-    func duplicate(_ db: String, as new: String) {
-        Task { await perform("Duplicate \(db)", db: db, busyLabel: "Duplicating…", args: ["duplicate", db, new]) { _ in "\(new) created from \(db)" } }
+    func duplicate(_ db: String, as new: String, anonymize: Bool = false, keepFilestore: Bool = false) {
+        var args = ["duplicate", db, new]
+        if anonymize { args.append("--anonymize") }
+        if anonymize && keepFilestore { args.append("--keep-filestore") }
+        Task {
+            await perform(anonymize ? "Duplicate \(db) (anonymized)" : "Duplicate \(db)", db: db,
+                          busyLabel: anonymize ? "Anonymizing a copy…" : "Duplicating…", args: args) { r in
+                r.anonymized.map { "\(new) created from \(db), \($0) — admin / admin" } ?? "\(new) created from \(db)"
+            }
+        }
     }
 
     func rename(_ db: String, to new: String) async -> Bool {

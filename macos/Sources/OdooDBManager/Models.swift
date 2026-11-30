@@ -301,6 +301,8 @@ struct ActionResult: Decodable {
     var path: String?
     var ready: Bool?
     var alreadyRunning: Bool?
+    /// `create --anonymize` / `duplicate --anonymize`: "N contacts anonymized".
+    var anonymized: String?
     var errors: [String]?
     var logTail: [String]?
     /// `repair`: one entry per fix.

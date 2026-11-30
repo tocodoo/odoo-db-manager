@@ -78,6 +78,7 @@ agent/install-agent.sh        # only odoodb + skill + MCP
 - **Branches**: still one checkout switched per database; a branch not downloaded yet (single-branch or shallow clone) is fetched from GitHub when a database needs it. Repositories behind their remote get a **Pull** button, and open in GitHub Desktop or on github.com.
 - **Menu bar**: running databases with Open / Restart / Stop.
 - Drop an Odoo backup (`.zip`, `.sql`, `.dump`) on the window to restore it.
+- **Anonymize** (restore and **Duplicate…**): no personal data left in the local database. Every contact is rewritten in place (`Contact 123`, `contact123@example.com`, no phone, address, VAT, notes or picture) so invoices, quotes and leads stay valid; users (`userN`, no password, API keys or 2FA), leads, sale / invoice / purchase notes and references, chatter, activities, employees and applicants, helpdesk, calendar, events, mailing, payments, website visitors, PoS and attachments stored in the database are anonymized too, plus every column or system parameter named like a password, secret, token or API key. Your companies and OdooBot are kept. The database is also neutralized (admin/admin), and the filestore (attachments, invoice PDFs) is not copied unless you ask. A check runs at the end: if any anonymized contact still has a real name or email, the new database is deleted and an error is shown. A duplicate only anonymizes the copy, never its source.
 
 ## Agents: `odoodb`
 
@@ -94,6 +95,8 @@ odoodb list                                 # all databases
 odoodb info bike                            # repos, modules, issues, url…
 odoodb create demo -b 19.0 -m sale,website  # created, started, admin/admin
 odoodb create demo2 --dump ~/Downloads/backup.zip
+odoodb create demo3 --dump ~/Downloads/backup.zip --anonymize   # no personal data, no filestore
+odoodb duplicate bike bike-anon --anonymize  # anonymized copy, the source is untouched
 odoodb start bike --switch-branch           # checks out the database's branch first
 odoodb start old17 --alongside              # next to the running ones: free port, 17.0 code from a temporary worktree
 odoodb logs bike --errors

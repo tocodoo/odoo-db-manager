@@ -1247,8 +1247,8 @@ def _terminate_db_connections(db_name: str) -> None:
     ])
 
 
-def duplicate_database(source_db: str, new_db: str) -> tuple[bool, str]:
-    """Duplique une base Postgres (copie exacte) + filestore + script de lancement."""
+def duplicate_database(source_db: str, new_db: str, copy_filestore: bool = True) -> tuple[bool, str]:
+    """Duplique une base Postgres (copie exacte) + filestore (sauf copy_filestore=False) + script de lancement."""
     import shutil
     import time
 
@@ -1279,7 +1279,9 @@ def duplicate_database(source_db: str, new_db: str) -> tuple[bool, str]:
     messages = [f"✓ Database {new_db} created (exact copy of {source_db})"]
 
     src_filestore = get_default_filestore_dir(source_db)
-    if src_filestore.is_dir():
+    if not copy_filestore:
+        messages.append("○ Filestore not copied")
+    elif src_filestore.is_dir():
         dest_filestore = get_default_filestore_dir(new_db)
         try:
             dest_filestore.parent.mkdir(parents=True, exist_ok=True)
@@ -1337,6 +1339,226 @@ SANITIZE_STATEMENTS: list[tuple[str, str]] = [
 ]
 
 
+# Anonymisation d'une COPIE de base (même SQL que claude-sandbox --pg-copy) : chaque contact est
+# réécrit sur place ("Contact 123", contact123@example.com, sans téléphone, adresse, TVA, notes ni
+# photo) pour que factures, devis et leads restent valides ; utilisateurs, CRM, chatter, RH,
+# helpdesk, paiements… aussi. Tolérant aux versions (tables/colonnes absentes ignorées). À lancer
+# en une transaction, AVANT le sanitize. Sortie : nombre de contacts anonymisés, puis le contrôle
+# (contacts qui ont encore un vrai nom ou email) qui doit valoir 0.
+ANONYMIZE_SQL = r"""-- Anonymize a COPY of an Odoo database (same SQL as claude-sandbox --pg-copy).
+-- Every contact is rewritten in place ("Contact 123", contact123@example.com,
+-- no phone, address, VAT, notes or picture): invoices, quotes, leads… keep
+-- working (amounts, products, states), but nothing personal is left. Your own
+-- companies are kept. Tables and columns missing in a given Odoo version are
+-- skipped. Run as one transaction, before the sanitize statements.
+
+SET client_min_messages = warning;
+
+CREATE FUNCTION pg_temp.col_type(t text, c text) RETURNS text AS $$
+  SELECT data_type FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = t AND column_name = c $$ LANGUAGE sql;
+
+CREATE FUNCTION pg_temp.has_tab(t text) RETURNS boolean AS $$
+  SELECT EXISTS (SELECT 1 FROM information_schema.tables
+                 WHERE table_schema = 'public' AND table_name = t AND table_type = 'BASE TABLE') $$ LANGUAGE sql;
+
+CREATE FUNCTION pg_temp.col_required(t text, c text) RETURNS boolean AS $$
+  SELECT is_nullable = 'NO' FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = t AND column_name = c $$ LANGUAGE sql;
+
+-- anon(table, column, SQL expression or NULL, condition): only if the column
+-- exists; a translatable (jsonb) column gets {"en_US": value}. NULL on a NOT
+-- NULL column: a random value for text (e.g. website_visitor.access_token),
+-- left as is for other types.
+CREATE FUNCTION pg_temp.anon(t text, c text, expr text, cond text DEFAULT 'true') RETURNS void AS $$
+DECLARE typ text := pg_temp.col_type(t, c);
+BEGIN
+  IF typ IS NULL THEN RETURN; END IF;
+  IF expr IS NULL AND pg_temp.col_required(t, c) THEN
+    IF typ NOT IN ('character varying', 'text') THEN RETURN; END IF;
+    expr := 'md5(random()::text || clock_timestamp()::text)';
+  END IF;
+  IF expr IS NOT NULL AND typ = 'jsonb' THEN expr := format('jsonb_build_object(''en_US'', %s)', expr); END IF;
+  EXECUTE format('UPDATE %I SET %I = %s WHERE %s', t, c, coalesce(expr, 'NULL'), cond);
+END $$ LANGUAGE plpgsql;
+
+CREATE FUNCTION pg_temp.nulls(t text, cols text[], cond text DEFAULT 'true') RETURNS void AS $$
+DECLARE c text;
+BEGIN
+  FOREACH c IN ARRAY cols LOOP PERFORM pg_temp.anon(t, c, NULL, cond); END LOOP;
+END $$ LANGUAGE plpgsql;
+
+CREATE FUNCTION pg_temp.wipe(t text) RETURNS void AS $$
+BEGIN
+  IF pg_temp.has_tab(t) THEN EXECUTE format('DELETE FROM %I', t); END IF;
+END $$ LANGUAGE plpgsql;
+
+-- Kept as is: your companies' own partners, and OdooBot.
+CREATE TEMP TABLE csb_keep AS
+  SELECT partner_id AS id FROM res_company WHERE partner_id IS NOT NULL
+  UNION SELECT partner_id FROM res_users WHERE id = 1 AND partner_id IS NOT NULL;
+
+DO $$
+DECLARE
+  p  text := 'id NOT IN (SELECT id FROM csb_keep)';
+  r  record;
+BEGIN
+  -- Contacts -----------------------------------------------------------------
+  PERFORM pg_temp.anon('res_partner', 'name', 'CASE WHEN is_company THEN ''Company '' ELSE ''Contact '' END || id', p);
+  PERFORM pg_temp.anon('res_partner', 'display_name', 'name', p);
+  PERFORM pg_temp.anon('res_partner', 'complete_name', 'name', p);
+  PERFORM pg_temp.anon('res_partner', 'email', '''contact'' || id || ''@example.com''', p);
+  PERFORM pg_temp.anon('res_partner', 'email_normalized', '''contact'' || id || ''@example.com''', p);
+  PERFORM pg_temp.nulls('res_partner', ARRAY['phone', 'mobile', 'phone_sanitized', 'street', 'street2', 'zip',
+    'city', 'state_id', 'vat', 'company_registry', 'comment', 'website', 'ref', 'function', 'title', 'barcode',
+    'signup_token', 'signup_type', 'signup_expiration', 'partner_latitude', 'partner_longitude',
+    'commercial_company_name', 'company_name', 'ocn_token', 'peppol_endpoint', 'l10n_be_ssin'], p);
+  PERFORM pg_temp.anon('res_partner_bank', 'acc_number', '''ANON'' || id');
+  PERFORM pg_temp.anon('res_partner_bank', 'sanitized_acc_number', '''ANON'' || id');
+  PERFORM pg_temp.nulls('res_partner_bank', ARRAY['acc_holder_name']);
+
+  -- Users (not OdooBot; admin gets admin/admin from the sanitize) -------------
+  PERFORM pg_temp.anon('res_users', 'login', '''user'' || id', 'id > 2');
+  PERFORM pg_temp.nulls('res_users', ARRAY['signature', 'totp_secret', 'oauth_uid', 'oauth_access_token']);
+  PERFORM pg_temp.nulls('res_users', ARRAY['password'], 'id > 2');
+  PERFORM pg_temp.wipe('res_users_apikeys');
+  PERFORM pg_temp.wipe('res_users_log');
+  PERFORM pg_temp.wipe('res_device_log');
+  PERFORM pg_temp.wipe('res_device');
+  PERFORM pg_temp.wipe('auth_totp_device');
+
+  -- CRM, sales, invoicing, purchase ---------------------------------------
+  PERFORM pg_temp.anon('crm_lead', 'name', '''Lead '' || id');
+  PERFORM pg_temp.anon('crm_lead', 'contact_name', '''Contact L'' || id', 'contact_name IS NOT NULL');
+  PERFORM pg_temp.anon('crm_lead', 'partner_name', '''Company L'' || id', 'partner_name IS NOT NULL');
+  PERFORM pg_temp.anon('crm_lead', 'email_from', '''lead'' || id || ''@example.com''', 'email_from IS NOT NULL');
+  PERFORM pg_temp.anon('crm_lead', 'email_normalized', '''lead'' || id || ''@example.com''', 'email_normalized IS NOT NULL');
+  PERFORM pg_temp.nulls('crm_lead', ARRAY['email_cc', 'phone', 'mobile', 'phone_sanitized', 'street', 'street2',
+    'zip', 'city', 'website', 'description', 'function', 'referred', 'reveal_ip']);
+  PERFORM pg_temp.nulls('sale_order', ARRAY['note', 'client_order_ref', 'signed_by', 'signature', 'access_token']);
+  PERFORM pg_temp.nulls('account_move', ARRAY['narration', 'ref', 'payment_reference', 'access_token',
+    'invoice_partner_display_name']);
+  PERFORM pg_temp.nulls('purchase_order', ARRAY['notes', 'partner_ref', 'access_token']);
+
+  -- Chatter, activities, mails --------------------------------------------
+  PERFORM pg_temp.anon('mail_message', 'body', '''<p>(anonymized)</p>''', 'body IS NOT NULL');
+  PERFORM pg_temp.nulls('mail_message', ARRAY['subject', 'email_from', 'reply_to', 'record_name', 'preview']);
+  PERFORM pg_temp.nulls('mail_tracking_value', ARRAY['old_value_char', 'new_value_char', 'old_value_text', 'new_value_text']);
+  PERFORM pg_temp.nulls('mail_activity', ARRAY['note', 'summary']);
+  PERFORM pg_temp.wipe('mail_mail');
+  PERFORM pg_temp.wipe('mail_blacklist');
+  PERFORM pg_temp.wipe('phone_blacklist');
+  PERFORM pg_temp.wipe('sms_sms');
+  PERFORM pg_temp.wipe('fetchmail_server');
+
+  -- Attachments stored in the database (the filestore is not copied by default)
+  IF pg_temp.has_tab('ir_attachment') THEN
+    UPDATE ir_attachment SET db_datas = NULL, index_content = NULL
+      WHERE res_model IS NOT NULL AND res_model NOT IN ('ir.ui.view', 'ir.ui.menu', 'ir.module.module', 'res.company');
+  END IF;
+
+  -- HR ----------------------------------------------------------------------
+  IF pg_temp.has_tab('hr_employee') THEN
+    PERFORM pg_temp.anon('hr_employee', 'name', '''Employee '' || id');
+    PERFORM pg_temp.anon('resource_resource', 'name', '''Employee '' || id', 'id IN (SELECT resource_id FROM hr_employee)');
+    PERFORM pg_temp.anon('hr_employee', 'work_email', '''employee'' || id || ''@example.com''', 'work_email IS NOT NULL');
+    PERFORM pg_temp.nulls('hr_employee', ARRAY['work_phone', 'mobile_phone', 'private_email', 'private_phone',
+      'private_street', 'private_street2', 'private_city', 'private_zip', 'private_state_id', 'ssnid', 'sinid',
+      'identification_id', 'passport_id', 'permit_no', 'visa_no', 'birthday', 'place_of_birth', 'country_of_birth',
+      'emergency_contact', 'emergency_phone', 'spouse_complete_name', 'spouse_birthdate', 'notes', 'barcode', 'pin',
+      'bank_account_id', 'private_car_plate', 'study_field', 'study_school', 'km_home_work']);
+  END IF;
+  FOR r IN SELECT unnest(ARRAY['hr_applicant', 'hr_candidate']) AS t LOOP
+    PERFORM pg_temp.anon(r.t, 'partner_name', '''Applicant '' || id', 'partner_name IS NOT NULL');
+    PERFORM pg_temp.anon(r.t, 'email_from', '''applicant'' || id || ''@example.com''', 'email_from IS NOT NULL');
+    PERFORM pg_temp.nulls(r.t, ARRAY['partner_phone', 'linkedin_profile', 'description', 'email_normalized', 'partner_phone_sanitized']);
+  END LOOP;
+
+  -- Helpdesk, calendar, events, marketing, payments, website ----------------
+  PERFORM pg_temp.nulls('helpdesk_ticket', ARRAY['partner_name', 'partner_email', 'partner_phone', 'description', 'email_cc']);
+  PERFORM pg_temp.anon('calendar_event', 'name', '''Event '' || id');
+  PERFORM pg_temp.nulls('calendar_event', ARRAY['description', 'location', 'videocall_location']);
+  PERFORM pg_temp.nulls('calendar_attendee', ARRAY['common_name']);
+  PERFORM pg_temp.anon('event_registration', 'name', '''Attendee '' || id', 'name IS NOT NULL');
+  PERFORM pg_temp.anon('event_registration', 'email', '''attendee'' || id || ''@example.com''', 'email IS NOT NULL');
+  PERFORM pg_temp.nulls('event_registration', ARRAY['phone', 'company_name']);
+  PERFORM pg_temp.anon('mailing_contact', 'name', '''Contact M'' || id', 'name IS NOT NULL');
+  PERFORM pg_temp.anon('mailing_contact', 'email', '''mailing'' || id || ''@example.com''', 'email IS NOT NULL');
+  PERFORM pg_temp.nulls('mailing_contact', ARRAY['company_name', 'email_normalized']);
+  PERFORM pg_temp.nulls('mailing_trace', ARRAY['email', 'trace_email']);
+  PERFORM pg_temp.nulls('payment_transaction', ARRAY['partner_name', 'partner_email', 'partner_phone', 'partner_address',
+    'partner_zip', 'partner_city', 'provider_reference']);
+  PERFORM pg_temp.nulls('payment_token', ARRAY['payment_details', 'provider_ref']);
+  PERFORM pg_temp.wipe('website_track');
+  PERFORM pg_temp.nulls('website_visitor', ARRAY['email', 'mobile', 'name', 'access_token']);
+  PERFORM pg_temp.nulls('pos_order', ARRAY['email', 'mobile', 'access_token']);
+
+  -- Safety net: every nullable text column named like a secret, everywhere.
+  FOR r IN
+    SELECT table_name AS t, column_name AS c FROM information_schema.columns
+    WHERE table_schema = 'public' AND is_nullable = 'YES'
+      AND data_type IN ('character varying', 'text')
+      AND column_name ~* '(password|passwd|secret|token|api_?key)'
+      AND table_name IN (SELECT table_name FROM information_schema.tables
+                         WHERE table_schema = 'public' AND table_type = 'BASE TABLE')
+  LOOP
+    EXECUTE format('UPDATE %I SET %I = NULL WHERE %I IS NOT NULL', r.t, r.c, r.c);
+  END LOOP;
+  DELETE FROM ir_config_parameter
+    WHERE key ~* '(api_?key|token|secret|password|passwd)'
+      AND key NOT IN ('database.secret', 'database.uuid', 'database.create_date');
+END $$;
+
+-- Contacts anonymized (shown to the user).
+SELECT count(*) FROM res_partner WHERE id NOT IN (SELECT id FROM csb_keep);
+
+-- Check: nothing personal left on the anonymized contacts (the caller aborts
+-- if this prints anything but 0).
+SELECT count(*) FROM res_partner
+ WHERE id NOT IN (SELECT id FROM csb_keep)
+   AND (email IS NOT NULL AND email NOT LIKE '%@example.com'
+        OR name !~ '^(Contact|Company) [0-9]+$');
+"""
+
+
+def drop_failed_copy(db_name: str, with_script: bool = False) -> None:
+    """Supprime une base qui vient d'être créée (restore/duplicate) mais n'a pas pu être anonymisée :
+    base et filestore (+ le script copié par un duplicate), pour ne jamais laisser une copie avec des
+    données personnelles."""
+    import shutil
+    if with_script:
+        delete_db_complete(db_name)
+    else:
+        _terminate_db_connections(db_name)
+        run_cmd([_find_dropdb(), "--if-exists", db_name])
+    shutil.rmtree(get_default_filestore_dir(db_name), ignore_errors=True)
+
+
+def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
+    """Anonymise une base (contacts, utilisateurs, chatter…) en une transaction, puis contrôle
+    qu'aucun contact anonymisé n'a encore un vrai nom ou email. False si le SQL échoue ou si le
+    contrôle n'est pas à 0 : la base ne doit alors pas être utilisée telle quelle."""
+    import tempfile
+    psql = _find_psql()
+    with tempfile.NamedTemporaryFile("w", suffix=".sql", prefix="odoodb-anonymize-", delete=False,
+                                     encoding="utf-8") as fh:
+        fh.write(ANONYMIZE_SQL)
+    try:
+        code, out, err = run_cmd([psql, "-d", db_name, "-v", "ON_ERROR_STOP=1", "-X", "-q", "-1", "-tA",
+                                  "-f", fh.name], timeout=3600)
+    finally:
+        Path(fh.name).unlink(missing_ok=True)
+    rows = [line.strip() for line in out.splitlines() if line.strip()]
+    if code != 0 or len(rows) < 2 or not all(r.isdigit() for r in rows[-2:]):
+        detail = (err or out).strip().splitlines()
+        error = next((line.split("ERROR:", 1)[1].strip() for line in detail if "ERROR:" in line),
+                     detail[-1] if detail else "no output")
+        return False, [f"✗ Anonymization failed: {error}"]
+    done, left = int(rows[-2]), int(rows[-1])
+    if left != 0:
+        return False, [f"✗ Anonymization check failed: {left} contact(s) still have a real name or email"]
+    return True, [f"✓ {done} contacts anonymized"]
+
 def sanitize_database(db_name: str) -> list[str]:
     """Nettoie une base importée depuis un dump SaaS/Odoo.sh (admin/admin, crons off, etc.)."""
     psql = _find_psql()
@@ -1356,8 +1578,9 @@ def create_db_from_dump(
     filestore_path: Optional[str] = None,
     drop_existing: bool = False,
     sanitize: bool = True,
+    anonymize: bool = False,
 ) -> tuple[bool, str, list[str]]:
-    """Crée une base à partir d'un dump.sql (+ filestore optionnel) et la sanitize."""
+    """Crée une base à partir d'un dump.sql (+ filestore optionnel) et la sanitize (et l'anonymise)."""
     import shutil
 
     log_lines = []
@@ -1398,7 +1621,13 @@ def create_db_from_dump(
             except OSError as e:
                 log_lines.append(f"✗ Filestore copy failed: {e}")
 
-    if sanitize:
+    if anonymize:
+        ok_anon, lines = anonymize_database(db_name)
+        log_lines.extend(lines)
+        if not ok_anon:
+            drop_failed_copy(db_name)
+            return False, f"{db_name} could not be anonymized: it was deleted.", log_lines
+    if sanitize or anonymize:
         log_lines.extend(sanitize_database(db_name))
 
     return True, f"{db_name} imported from dump", log_lines

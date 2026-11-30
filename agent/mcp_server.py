@@ -58,6 +58,9 @@ TOOLS = [
           "addons": {**L, "description": "extra addons folders"},
           "dump": {**S, "description": "backup file to restore"},
           "filestore": S, "neutralize": {**B, "description": "for dumps, default true"},
+          "anonymize": {**B, "description": "for dumps: no personal data left (contacts, users, leads, chatter, "
+                                             "employees…), neutralized, filestore not copied"},
+          "keep_filestore": {**B, "description": "with anonymize: copy the filestore anyway"},
           "start": {**B, "description": "default true"}},
          ["name"],
          build=lambda a: (["create", a["name"]]
@@ -67,6 +70,8 @@ TOOLS = [
                           + (["--dump", a["dump"]] if a.get("dump") else [])
                           + (["--filestore", a["filestore"]] if a.get("filestore") else [])
                           + _flag(a.get("neutralize") is False, "--no-sanitize")
+                          + _flag(a.get("anonymize"), "--anonymize")
+                          + _flag(a.get("keep_filestore"), "--keep-filestore")
                           + _flag(a.get("start") is False, "--no-start"))),
     tool("start_database",
          "Start a database in the background (logs captured) and wait until it is up. If the database's version "
@@ -114,9 +119,12 @@ TOOLS = [
          {"name": S, "modules": L, "switch_branch": B}, ["name", "modules"],
          build=lambda a: ["install", a["name"], "-m", ",".join(a["modules"])]
          + _flag(a.get("switch_branch"), "--switch-branch")),
-    tool("duplicate_database", "Copy a database with its filestore and launch script.",
-         {"source": S, "new_name": S}, ["source", "new_name"],
-         build=lambda a: ["duplicate", a["source"], a["new_name"]]),
+    tool("duplicate_database",
+         "Copy a database with its filestore and launch script. anonymize=true anonymizes and neutralizes the "
+         "copy only (never the source) and skips the filestore unless keep_filestore=true.",
+         {"source": S, "new_name": S, "anonymize": B, "keep_filestore": B}, ["source", "new_name"],
+         build=lambda a: ["duplicate", a["source"], a["new_name"]] + _flag(a.get("anonymize"), "--anonymize")
+         + _flag(a.get("keep_filestore"), "--keep-filestore")),
     tool("rename_database", "Rename a database, its filestore and its launch script.",
          {"name": S, "new_name": S}, ["name", "new_name"],
          build=lambda a: ["rename", a["name"], a["new_name"]]),
