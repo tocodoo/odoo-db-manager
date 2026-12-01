@@ -253,7 +253,8 @@ struct NewDatabaseSheet: View {
         Task {
             await store.perform("Create \(db)", db: db, busyLabel: "Creating…", args: args, onJob: { job = $0 }) { r in
                 let base = r.url != nil ? "\(db) is ready — admin / admin" : "\(db) created"
-                return r.anonymized.map { "\(base) (\($0))" } ?? base
+                let done = r.anonymized.map { "\(base) (\($0))" } ?? base
+                return r.anonymizeWarning.map { "\(done)\n⚠ \($0)" } ?? done
             }
         }
     }

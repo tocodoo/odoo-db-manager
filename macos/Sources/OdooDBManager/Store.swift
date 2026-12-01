@@ -457,7 +457,8 @@ final class Store {
         Task {
             await perform(anonymize ? "Duplicate \(db) (anonymized)" : "Duplicate \(db)", db: db,
                           busyLabel: anonymize ? "Anonymizing a copy…" : "Duplicating…", args: args) { r in
-                r.anonymized.map { "\(new) created from \(db), \($0) — admin / admin" } ?? "\(new) created from \(db)"
+                let done = r.anonymized.map { "\(new) created from \(db), \($0) — admin / admin" } ?? "\(new) created from \(db)"
+                return r.anonymizeWarning.map { "\(done)\n⚠ \($0)" } ?? done
             }
         }
     }

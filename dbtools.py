@@ -1699,6 +1699,7 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             raise DBError(msg, code="anonymize" if anonymize and "anonymized" in msg else "restore",
                           hint=next((x for x in lines if "Anonymization" in x), ""))
         anonymized = next((x[2:] for x in lines if x.endswith("contacts anonymized")), "")
+        anon_warning = next((x[2:] for x in lines if x.startswith("⚠ Real names")), "")
         ops.mark_database(db, dump=Path(dump_name).name, dump_date=ops._now_iso())
         branch = branch or branch_for_series(_db_summary(db).get("series", "")) or code_series()
     branch = branch or ops.get_current_branch(str(community_path())) or "19.0"
@@ -1732,6 +1733,8 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
     result = {"ok": True, "name": db, "branch": branch, "script": script, "addons_path": addons_path.split(",")}
     if dump and anonymize:
         result["anonymized"] = anonymized
+        if anon_warning:
+            result["anonymize_warning"] = anon_warning
     if dump and not start_server:
         return result
     if not start_server:
@@ -1840,12 +1843,16 @@ def duplicate(src: str, new: str, anonymize: bool = False, keep_filestore: bool 
             ops.drop_failed_copy(new, with_script=True)
             raise DBError(f"{new} could not be anonymized: the copy was deleted. {src} is untouched.",
                           hint=lines[-1] if lines else "", code="anonymize")
-        lines += ops.sanitize_database(new)
+        cleaned = ops.sanitize_database(new)
+        lines += cleaned
         if log:
-            for line in lines[1:]:
+            for line in cleaned:
                 log(line)
         result.update(anonymized=lines[0][2:], log=lines,
                       message=f"{new} created from {src}, anonymized ({lines[0][2:]}) — admin / admin")
+        warning = next((x[2:] for x in lines if x.startswith("⚠ Real names")), "")
+        if warning:
+            result["anonymize_warning"] = warning
     else:
         history.copy(src, new)  # past logs can hold personal data: not for an anonymized copy
     return result

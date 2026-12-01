@@ -314,6 +314,8 @@ struct ActionResult: Decodable {
     var alreadyRunning: Bool?
     /// `create --anonymize` / `duplicate --anonymize`: "N contacts anonymized".
     var anonymized: String?
+    /// …and the free-text columns that still mention a real name or email (a warning).
+    var anonymizeWarning: String?
     var errors: [String]?
     var logTail: [String]?
     /// `repair`: one entry per fix.
