@@ -1761,7 +1761,7 @@ def drop_failed_copy(db_name: str, with_script: bool = False) -> None:
     shutil.rmtree(get_default_filestore_dir(db_name), ignore_errors=True)
 
 
-def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
+def anonymize_database(db_name: str, keep_files: bool = False) -> tuple[bool, list[str]]:
     """Anonymise une base (contacts, utilisateurs, chatter…) en une transaction, puis contrôle toutes
     les colonnes texte de toutes les tables. False si le SQL échoue ou si une vraie valeur reste
     quelque part : la base ne doit alors pas être utilisée telle quelle. Les noms encore cités dans
@@ -1786,10 +1786,11 @@ def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
     leaks, _, mentions = rows[-1].partition("\t")
     if leaks.strip() != "0":
         return False, [f"✗ Anonymization check failed: real personal data left in {leaks.strip()}"]
-    # Attachment files people added: deleted from the filestore (Odoo would serve them).
+    # Attachment files people added: deleted from the filestore (Odoo would serve them), unless kept
+    # on purpose (--keep-filestore).
     import re
     removed = 0
-    code, out, _ = _psql_file(db_name, FILESTORE_SQL)
+    code, out, _ = (1, "", "") if keep_files else _psql_file(db_name, FILESTORE_SQL)
     if code == 0:
         store = get_default_filestore_dir(db_name)
         for fname in out.split():
@@ -1798,9 +1799,12 @@ def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
                 removed += 1
     code, out, _ = run_cmd([psql, "-X", "-tAc", "SELECT coalesce(max(id), 0) FROM res_partner", "-d", db_name])
     mark_database(db_name, anonymized=_now_iso(), anonymize_version=ANONYMIZE_VERSION,
+                  anonymize_files="kept" if keep_files else "deleted",
                   anonymize_partner_max=out.strip() if code == 0 and out.strip().isdigit() else "0")
     lines = [f"✓ {done} contacts anonymized"]
-    if removed:
+    if keep_files:
+        lines.append("⚠ Attachment files kept on purpose: they hold real data (PDFs, contracts, mail attachments)")
+    elif removed:
         lines.append(f"✓ {removed} attachment files removed")
     if mentions.strip():
         lines.append(f"⚠ Real names or emails still mentioned inside free text: {mentions.strip()}")
@@ -1851,6 +1855,7 @@ def create_db_from_dump(
     drop_existing: bool = False,
     sanitize: bool = True,
     anonymize: bool = False,
+    keep_files: bool = False,
 ) -> tuple[bool, str, list[str]]:
     """Crée une base à partir d'un dump.sql (+ filestore optionnel) et la sanitize (et l'anonymise)."""
     import shutil
@@ -1894,7 +1899,7 @@ def create_db_from_dump(
                 log_lines.append(f"✗ Filestore copy failed: {e}")
 
     if anonymize:
-        ok_anon, lines = anonymize_database(db_name)
+        ok_anon, lines = anonymize_database(db_name, keep_files=keep_files)
         log_lines.extend(lines)
         if not ok_anon:
             drop_failed_copy(db_name)

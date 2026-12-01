@@ -1688,10 +1688,10 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             if log:
                 log("○ Filestore not copied (anonymized database)")
         if _is_custom_dump(dump):
-            ok, msg, lines = _restore_custom(db, dump, filestore, sanitize, anonymize)
+            ok, msg, lines = _restore_custom(db, dump, filestore, sanitize, anonymize, keep_filestore)
         else:
             ok, msg, lines = ops.create_db_from_dump(db, dump, filestore_path=filestore or None, sanitize=sanitize,
-                                                     anonymize=anonymize)
+                                                     anonymize=anonymize, keep_files=keep_filestore)
         for line in lines:
             if log:
                 log(line)
@@ -1793,7 +1793,7 @@ def _prepare_dump(path: Path, filestore: str, log: Log) -> tuple[str, str]:
 
 
 def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool,
-                    anonymize: bool = False) -> tuple[bool, str, list[str]]:
+                    anonymize: bool = False, keep_files: bool = False) -> tuple[bool, str, list[str]]:
     lines = []
     code, out, err = _run([ops._find_createdb(), db])
     if code != 0:
@@ -1810,7 +1810,7 @@ def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool,
         shutil.copytree(filestore, dest, dirs_exist_ok=True)
         lines.append(f"✓ Filestore copied to {dest}")
     if anonymize:
-        ok, anon = ops.anonymize_database(db)
+        ok, anon = ops.anonymize_database(db, keep_files=keep_files)
         lines.extend(anon)
         if not ok:
             ops.drop_failed_copy(db)
@@ -1835,7 +1835,7 @@ def duplicate(src: str, new: str, anonymize: bool = False, keep_filestore: bool 
     if anonymize:
         if log:
             log(f"→ Anonymizing {new}")
-        ok, lines = ops.anonymize_database(new)
+        ok, lines = ops.anonymize_database(new, keep_files=keep_filestore)
         for line in lines:
             if log:
                 log(line)
