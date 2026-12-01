@@ -617,6 +617,7 @@ def database_info(db: str, with_modules: bool = False) -> dict:
         details["admin_login"] = rows[0][0] if ok and rows else None
         ok, rows = psql(db, "SELECT value FROM ir_config_parameter WHERE key = 'web.base.url'")
         details["base_url"] = rows[0][0] if ok and rows else None
+        details["origin"] = _origin(db)
 
     modules = list_modules(db, addons) if summary.get("is_odoo") else []
     custom = [m["name"] for m in modules if m["source"] == "custom" and m["state"] == "installed"]
@@ -658,6 +659,35 @@ def database_info(db: str, with_modules: bool = False) -> dict:
     if with_modules:
         info["modules"] = modules
     return info
+
+
+_ORIGIN_SQL = """
+SELECT key, value FROM ir_config_parameter
+ WHERE key IN ('odoodb.dump', 'odoodb.dump_date', 'odoodb.anonymized', 'odoodb.sanitized', 'database.is_neutralized')
+    OR (key = 'database.uuid' AND value = 'trululu')
+UNION ALL
+SELECT 'anonymized_contacts', 'yes'
+ WHERE EXISTS (SELECT 1 FROM res_partner WHERE email ~ '^contact[0-9]+@example\\.com$')
+"""
+
+
+def _origin(db: str) -> dict:
+    """Restored from a dump, anonymized, sanitized/neutralized: what odoodb wrote in the database
+    when it did it; for older databases, guessed from what the operation leaves (uuid 'trululu',
+    contactN@example.com contacts, Odoo's own database.is_neutralized)."""
+    ok, rows = psql(db, _ORIGIN_SQL)
+    p = {r[0]: r[1] for r in rows if len(r) > 1} if ok else {}
+    sanitized = p.get("odoodb.sanitized") or ""
+    return {
+        "dump": p.get("odoodb.dump") or None,
+        "dump_date": p.get("odoodb.dump_date") or None,
+        "from_dump": bool(p.get("odoodb.dump") or "database.uuid" in p),
+        "anonymized": bool(p.get("odoodb.anonymized") or "anonymized_contacts" in p),
+        "anonymized_date": p.get("odoodb.anonymized") or None,
+        "sanitized": bool(sanitized or "database.uuid" in p
+                          or (p.get("database.is_neutralized") or "").lower() in ("true", "1")),
+        "sanitized_date": sanitized or None,
+    }
 
 
 def _count_by(modules: list[dict]) -> dict:
@@ -1650,6 +1680,7 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             raise DBError(f"Dump not found: {dump}", code="bad_args")
         if log:
             log(f"→ Restoring {dump}")
+        dump_name = dump
         dump, filestore = _prepare_dump(Path(dump).expanduser(), filestore, log)
         if anonymize and filestore and not keep_filestore:
             # Attachments and invoice PDFs are private data: not copied unless asked.
@@ -1668,6 +1699,7 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             raise DBError(msg, code="anonymize" if anonymize and "anonymized" in msg else "restore",
                           hint=next((x for x in lines if "Anonymization" in x), ""))
         anonymized = next((x[2:] for x in lines if x.endswith("contacts anonymized")), "")
+        ops.mark_database(db, dump=Path(dump_name).name, dump_date=ops._now_iso())
         branch = branch or branch_for_series(_db_summary(db).get("series", "")) or code_series()
     branch = branch or ops.get_current_branch(str(community_path())) or "19.0"
     msg = ensure_branch(branch, db=db, force=force, log=log)

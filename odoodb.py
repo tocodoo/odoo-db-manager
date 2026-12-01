@@ -133,6 +133,12 @@ def cmd_info(a):
     if res.get("custom_modules"):
         print(f"  custom       {', '.join(res['custom_modules'])}")
     print(f"  company      {res.get('company') or '—'} · {res.get('users') or 0} users · last login {_ago(res.get('last_login'))}")
+    if res.get("origin"):
+        o = res["origin"]
+        src = (f"dump {o['dump']}" + (f" ({o['dump_date'][:10]})" if o.get("dump_date") else "")
+               if o.get("dump") else "dump" if o.get("from_dump") else "not from a dump")
+        print(f"  origin       {src} · {'anonymized' if o.get('anonymized') else 'not anonymized'}"
+              f" · {'sanitized' if o.get('sanitized') else 'not sanitized'}")
     print(f"  languages    {', '.join(l['code'] for l in res.get('languages', [])) or '—'}")
     print(f"  script       {(res.get('script') or {}).get('path') or '—'}")
     print(f"  log          {res['log']['path'] if res['log']['exists'] else '—'}")

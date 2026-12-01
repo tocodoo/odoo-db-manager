@@ -74,6 +74,14 @@ struct OverviewTab: View {
                      detail: "\(info.users ?? 0) user\(info.users == 1 ? "" : "s") · admin: \(info.adminLogin ?? "?")")
             StatTile(title: "Last login", value: Fmt.ago(ISO.parse(info.lastLogin)), symbol: "clock",
                      detail: ISO.parse(info.created).map { "created \($0.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "en_US"))))" })
+            if let o = info.origin {
+                StatTile(title: "Origin", value: o.dump ?? (o.fromDump ? "Dump" : "Not from a dump"),
+                         symbol: o.fromDump ? "shippingbox.and.arrow.backward" : "sparkles",
+                         detail: [o.anonymized ? "anonymized" : "not anonymized",
+                                  o.sanitized ? "sanitized" : "not sanitized"].joined(separator: " · "),
+                         tint: o.fromDump && !o.anonymized ? .orange : .secondary)
+                    .help(originHelp(o))
+            }
             StatTile(title: "Languages", value: (info.languages ?? []).map(\.code).joined(separator: ", ").ifEmpty("—"),
                      symbol: "globe", detail: "\(info.languages?.count ?? 0) active")
             StatTile(title: "Python", value: info.pyenv ?? "—", symbol: "terminal", detail: "pyenv environment")
@@ -88,6 +96,17 @@ struct OverviewTab: View {
                     .help("Open the history")
             }
         }
+    }
+
+    private func originHelp(_ o: DBInfo.Origin) -> String {
+        func day(_ s: String?) -> String {
+            ISO.parse(s).map { " on " + $0.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "en_US"))) } ?? ""
+        }
+        return [
+            o.dump.map { "Restored from \($0)\(day(o.dumpDate))" } ?? (o.fromDump ? "Restored from a dump" : "Not restored from a dump"),
+            o.anonymized ? "Anonymized\(day(o.anonymizedDate)): no personal data left" : "Not anonymized: may hold real personal data",
+            o.sanitized ? "Sanitized\(day(o.sanitizedDate)): crons and mail servers off, admin / admin" : "Not sanitized",
+        ].joined(separator: "\n")
     }
 
     // MARK: Repos

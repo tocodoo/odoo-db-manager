@@ -1557,7 +1557,32 @@ def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
     done, left = int(rows[-2]), int(rows[-1])
     if left != 0:
         return False, [f"✗ Anonymization check failed: {left} contact(s) still have a real name or email"]
+    mark_database(db_name, anonymized=_now_iso())
     return True, [f"✓ {done} contacts anonymized"]
+
+
+# Where a database comes from, kept in the database itself (ir_config_parameter) so that it follows
+# renames and copies: odoodb.dump (file restored), odoodb.dump_date, odoodb.anonymized, odoodb.sanitized.
+MARK_PREFIX = "odoodb."
+
+
+def _now_iso() -> str:
+    from datetime import datetime
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def mark_database(db_name: str, **values: str) -> bool:
+    """Stores odoodb.<key> = value in ir_config_parameter (best effort)."""
+    rows = ", ".join(
+        "('{}', '{}', 1, 1, now() at time zone 'utc', now() at time zone 'utc')".format(
+            (MARK_PREFIX + k).replace("'", "''"), str(v).replace("'", "''"))
+        for k, v in values.items())
+    if not rows:
+        return True
+    sql = ("INSERT INTO ir_config_parameter (key, value, create_uid, write_uid, create_date, write_date) "
+           f"VALUES {rows} ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, write_date = EXCLUDED.write_date;")
+    code, _, _ = run_cmd([_find_psql(), "-X", "-q", "-d", db_name, "-c", sql])
+    return code == 0
 
 def sanitize_database(db_name: str) -> list[str]:
     """Nettoie une base importée depuis un dump SaaS/Odoo.sh (admin/admin, crons off, etc.)."""
@@ -1569,6 +1594,7 @@ def sanitize_database(db_name: str) -> list[str]:
             log_lines.append(f"✓ {label}")
         else:
             log_lines.append(f"✗ {label}: {err.strip() or 'failed'}")
+    mark_database(db_name, sanitized=_now_iso())
     return log_lines
 
 

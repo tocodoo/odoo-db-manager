@@ -126,10 +126,21 @@ struct DBInfo: Decodable {
     var company: String?
     var adminLogin: String?
     var baseUrl: String?
+    var origin: Origin?
     var issues: [Issue]
     var modules: [Module]?
 
     struct Filestore: Decodable { var path: String; var exists: Bool; var size: Int64 }
+    /// Restored from a dump, anonymized, sanitized (marks odoodb leaves in the database).
+    struct Origin: Decodable {
+        var dump: String?
+        var dumpDate: String?
+        var fromDump: Bool
+        var anonymized: Bool
+        var anonymizedDate: String?
+        var sanitized: Bool
+        var sanitizedDate: String?
+    }
     struct LogFile: Decodable { var path: String; var exists: Bool; var size: Int64 }
 }
 
