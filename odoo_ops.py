@@ -1555,7 +1555,7 @@ BEGIN
   PERFORM pg_temp.wipe('sms_sms');
   PERFORM pg_temp.wipe('fetchmail_server');
 
-  -- Attachments stored in the database (the filestore is never copied) --------
+  -- Attachments stored in the database (their files: FILESTORE_SQL) ----------
   IF pg_temp.has_tab('ir_attachment') THEN
     UPDATE ir_attachment SET db_datas = NULL, index_content = NULL, description = NULL,
                              name = 'file' || id || coalesce(substring(name FROM '\.[A-Za-z0-9]{1,5}$'), '')
