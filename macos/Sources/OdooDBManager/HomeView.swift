@@ -568,14 +568,17 @@ struct SelectionBar: View {
 }
 
 /// Small native text prompt (works from menus, where sheets cannot be attached).
-/// Name of the copy, plus "Anonymize the copy" (which unticks "Copy the filestore" by default).
+/// Name of the copy, plus "Anonymize the copy" and, then only, "Keep the attachment files".
 @MainActor
 final class DuplicatePrompt: NSObject {
     private let anonymize = NSButton(checkboxWithTitle: "Anonymize the copy (no personal data, admin / admin)", target: nil, action: nil)
-    private let filestore = NSButton(checkboxWithTitle: "Copy the filestore (attachments, invoice PDFs)", target: nil, action: nil)
+    private let filestore = NSButton(checkboxWithTitle: "Keep the attachment files (invoice PDFs, contracts…)", target: nil, action: nil)
 
+    /// The filestore is always copied; anonymizing deletes the attachment files people added
+    /// (module files such as app icons stay) unless this is ticked.
     @objc private func anonymizeChanged() {
-        filestore.state = anonymize.state == .on ? .off : .on
+        filestore.isEnabled = anonymize.state == .on
+        filestore.state = .off
     }
 
     static func ask(source: String, completion: @escaping (String, Bool, Bool) -> Void) {
@@ -589,7 +592,8 @@ final class DuplicatePrompt: NSObject {
         field.stringValue = "\(source)-copy"
         prompt.anonymize.target = prompt
         prompt.anonymize.action = #selector(anonymizeChanged)
-        prompt.filestore.state = .on
+        prompt.filestore.state = .off
+        prompt.filestore.isEnabled = false
         let stack = NSStackView(views: [field, prompt.anonymize, prompt.filestore])
         stack.orientation = .vertical
         stack.alignment = .leading

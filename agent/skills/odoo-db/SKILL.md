@@ -46,8 +46,8 @@ odoodb --json create <db> -m crm --no-start                                # ini
 - `--anonymize` (create from a dump, and `duplicate`): every contact rewritten (`Contact 123`,
   `contact123@example.com`), users, bank accounts, leads, chatter, employees (and their versions, 19.3+)…
   anonymized, then any text column still holding a real name, email, address, IBAN or ID gets the anonymized
-  value (whatever the Odoo version), then neutralized; the filestore is not copied (`--keep-filestore` to copy
-  it). The same SQL as `claude-sandbox --pg-copy`. If the final check finds a real value left in any table, the
+  value (whatever the Odoo version), then neutralized; the filestore is copied, then the attachment files people added are deleted (module files such as
+  app icons stay; `--keep-filestore` keeps them all). The same SQL as `claude-sandbox --pg-copy`. If the final check finds a real value left in any table, the
   new database is deleted and the command fails (`code: "anonymize"`, the columns in `hint`). Real names still
   *mentioned* in free text (task names, templates…) only give `anonymize_warning`: tell the user. Use it when
   the user wants a local copy of a customer database without personal data. `duplicate --anonymize` never
@@ -114,7 +114,7 @@ odoodb --json install <db> -m sale
 odoodb --json translate <db> -m my_module -l fr_FR    # .po written in the module's i18n/ folder
 odoodb --json translate <db> -m my_module -l nl_BE --no-ai -o ~/Desktop
 odoodb --json duplicate <db> <new>
-odoodb --json duplicate <db> <new> --anonymize   # anonymized copy, no filestore; the source is untouched
+odoodb --json duplicate <db> <new> --anonymize   # anonymized copy, attachment files deleted; the source is untouched
 odoodb --json rename <db> <new>
 odoodb --json neutralize <db>
 odoodb --json delete <db> --yes             # irreversible: only when the user explicitly asked

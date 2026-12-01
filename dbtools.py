@@ -1682,11 +1682,10 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             log(f"→ Restoring {dump}")
         dump_name = dump
         dump, filestore = _prepare_dump(Path(dump).expanduser(), filestore, log)
-        if anonymize and filestore and not keep_filestore:
-            # Attachments and invoice PDFs are private data: not copied unless asked.
-            filestore = ""
-            if log:
-                log("○ Filestore not copied (anonymized database)")
+        if anonymize and filestore and not keep_filestore and log:
+            # Copied, so that module files (app icons, website images…) stay; the attachment files
+            # people added (PDFs, contracts, mail attachments) are deleted once anonymized.
+            log("○ Filestore copied; the attachment files people added are deleted after the anonymization")
         if _is_custom_dump(dump):
             ok, msg, lines = _restore_custom(db, dump, filestore, sanitize, anonymize, keep_filestore)
         else:
@@ -1822,10 +1821,11 @@ def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool,
 
 def duplicate(src: str, new: str, anonymize: bool = False, keep_filestore: bool = False, log: Log = None) -> dict:
     """Copies a database. With `anonymize`, only the NEW database is anonymized then neutralized
-    (the source is never touched), and its filestore is not copied unless `keep_filestore`."""
+    (the source is never touched): its filestore is copied, then the attachment files people added are
+    deleted (module files such as app icons stay), unless `keep_filestore`."""
     if anonymize and new == src:
         raise DBError("The anonymized copy needs another name than its source.", code="bad_args")
-    ok, msg = ops.duplicate_database(src, new, copy_filestore=keep_filestore or not anonymize)
+    ok, msg = ops.duplicate_database(src, new, copy_filestore=True)
     if not ok:
         raise DBError(msg, code="duplicate")
     if log:

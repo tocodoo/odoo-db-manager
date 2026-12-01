@@ -115,8 +115,8 @@ struct NewDatabaseSheet: View {
                         .onChange(of: anonymize) { if anonymize { keepFilestore = false } }
                         if anonymize && filestore != nil {
                             Toggle(isOn: $keepFilestore) {
-                                Text("Copy the filestore anyway")
-                                Text("Attachments and invoice PDFs hold private data: not copied by default.")
+                                Text("Keep the attachment files")
+                                Text("Invoice PDFs, contracts and mail attachments hold private data: deleted by default. Module files (app icons, website images) are always kept.")
                             }
                         }
                     }

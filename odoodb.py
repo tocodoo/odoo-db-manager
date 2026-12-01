@@ -7,7 +7,7 @@ Every command accepts --json (machine-readable result on stdout; progress on std
   odoodb info <db>                    everything about one database (repos, modules, issues…)
   odoodb create <db> -b 19.0 -m sale  create a database (and start it)
   odoodb create <db> --dump b.zip --anonymize
-                                      restore a backup without personal data (no filestore by default)
+                                      restore a backup without personal data (attachment files deleted)
   odoodb duplicate <db> <new> [--anonymize]
                                       copy a database; --anonymize only touches the copy
   odoodb start|stop|restart <db>      run it in the background (logs captured)
@@ -682,8 +682,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-sanitize", action="store_true", help="keep the dump as is (no neutralisation)")
     s.add_argument("--anonymize", action="store_true",
                    help="rewrite every contact (Contact 123, contact123@example.com), users, leads, chatter, "
-                        "employees… so no personal data is left; also neutralizes. The filestore is not copied")
-    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: copy the filestore anyway")
+                        "employees… so no personal data is left; also neutralizes. The attachment files people added are deleted, module files (app icons…) kept")
+    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: keep the attachment files people added too (PDFs, contracts…)")
     s.add_argument("--no-start", action="store_true", help="initialise then stop (no server left running)")
     s.add_argument("--folder", help="subfolder of the scripts folder for the launch script")
     s.add_argument("--force", action="store_true", help="switch branch even if other databases run")
@@ -770,8 +770,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("src")
     s.add_argument("new")
     s.add_argument("--anonymize", action="store_true",
-                   help="anonymize and neutralize the copy (never the source); its filestore is not copied")
-    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: copy the filestore anyway")
+                   help="anonymize and neutralize the copy (never the source); the attachment files people added are deleted")
+    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: keep the attachment files people added too (PDFs, contracts…)")
 
     s = add("rename", cmd_rename, "rename a database (+ filestore + script)")
     s.add_argument("old")
