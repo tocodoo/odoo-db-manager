@@ -1437,11 +1437,14 @@ CREATE TEMP TABLE csb_old AS
 CREATE TEMP TABLE csb_terms (term text, kind text, pid integer, sample boolean, new text);
 CREATE FUNCTION pg_temp.terms(kind text, q text) RETURNS void AS $$
 BEGIN
+  -- Values already anonymized (a database anonymized again) are not real ones.
   EXECUTE format('INSERT INTO csb_terms (term, kind, pid, sample)
                   SELECT t, %L, pid::integer, row_number() OVER (ORDER BY random()) <= 60
                   FROM (SELECT DISTINCT ON (lower(trim(t::text))) lower(trim(t::text)) AS t, pid
                         FROM (%s) s(t, pid) ORDER BY lower(trim(t::text)), pid) d
-                  WHERE length(t) >= 6', kind, q);
+                  WHERE length(t) >= 6 AND t !~ %L AND t !~ %L', kind, q,
+                 '@example\.com$',
+                 '^(contact|company|employee|applicant|lead|attendee|event|guest|chat|bank line|anonymized|anon)( ?[lm]?[0-9]+)?$');
 EXCEPTION WHEN undefined_column OR undefined_table THEN NULL;
 END $$ LANGUAGE plpgsql;
 SELECT pg_temp.terms('name', $q$SELECT name, id FROM res_partner WHERE id NOT IN (SELECT id FROM csb_keep) AND name LIKE '% %' AND length(name) >= 8$q$);
@@ -1701,6 +1704,50 @@ SELECT coalesce((SELECT string_agg(place || ' (' || n || ')', ', ' ORDER BY plac
 """
 
 
+# Version of the anonymization, kept in the database (odoodb.anonymize_version) with the date and the
+# last contact id it covered: claude-sandbox (ANON_VERSION) opens a database to Claude only when it
+# carries the current version. Bump both when ANONYMIZE_SQL cleans more.
+ANONYMIZE_VERSION = "2"
+
+# The files of the attachments people added (mails, documents, invoices, pictures, CVs…) are deleted
+# from the filestore; files of records installed by a module, the website, assets and product pictures
+# are kept. The same SQL as claude-sandbox (FILESTORE_SQL): prints the files to delete.
+FILESTORE_SQL = r"""SET client_min_messages = warning;
+CREATE TEMP TABLE csb_mods AS SELECT name FROM ir_module_module WHERE state = 'installed';
+CREATE TEMP TABLE csb_kept_models (m text);
+INSERT INTO csb_kept_models VALUES ('ir.ui.view'), ('ir.ui.menu'), ('ir.module.module'), ('ir.asset'),
+  ('res.company'), ('res.lang'), ('website'), ('website.page'), ('theme.ir.attachment'), ('web_editor.assets'),
+  ('product.template'), ('product.product'), ('product.image'), ('product.public.category');
+CREATE TEMP TABLE csb_kept_att AS
+  SELECT a.id, a.store_fname FROM ir_attachment a
+   WHERE a.store_fname IS NOT NULL
+     AND (a.res_model IS NULL OR a.res_model IN (SELECT m FROM csb_kept_models)
+          OR EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = 'ir.attachment' AND d.res_id = a.id
+                     AND d.module IN (SELECT name FROM csb_mods))
+          OR EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = a.res_model AND d.res_id = a.res_id
+                     AND d.module IN (SELECT name FROM csb_mods)));
+CREATE TEMP TABLE csb_files AS
+  SELECT store_fname FROM ir_attachment
+   WHERE store_fname IS NOT NULL AND id NOT IN (SELECT id FROM csb_kept_att)
+  EXCEPT
+  SELECT store_fname FROM csb_kept_att;
+UPDATE ir_attachment SET store_fname = NULL, file_size = 0 WHERE store_fname IN (SELECT store_fname FROM csb_files);
+SELECT store_fname FROM csb_files;
+"""
+
+
+def _psql_file(db_name: str, sql: str) -> tuple[int, str, str]:
+    """Runs a multi-statement SQL script in one transaction (psql -1 -f)."""
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".sql", prefix="odoodb-", delete=False, encoding="utf-8") as fh:
+        fh.write(sql)
+    try:
+        return run_cmd([_find_psql(), "-d", db_name, "-v", "ON_ERROR_STOP=1", "-X", "-q", "-1", "-tA",
+                        "-f", fh.name], timeout=3600)
+    finally:
+        Path(fh.name).unlink(missing_ok=True)
+
+
 def drop_failed_copy(db_name: str, with_script: bool = False) -> None:
     """Supprime une base qui vient d'être créée (restore/duplicate) mais n'a pas pu être anonymisée :
     base et filestore (+ le script copié par un duplicate), pour ne jamais laisser une copie avec des
@@ -1739,8 +1786,22 @@ def anonymize_database(db_name: str) -> tuple[bool, list[str]]:
     leaks, _, mentions = rows[-1].partition("\t")
     if leaks.strip() != "0":
         return False, [f"✗ Anonymization check failed: real personal data left in {leaks.strip()}"]
-    mark_database(db_name, anonymized=_now_iso())
+    # Attachment files people added: deleted from the filestore (Odoo would serve them).
+    import re
+    removed = 0
+    code, out, _ = _psql_file(db_name, FILESTORE_SQL)
+    if code == 0:
+        store = get_default_filestore_dir(db_name)
+        for fname in out.split():
+            if re.fullmatch(r"[0-9a-f]{2}/[0-9a-f]{40}", fname) and (store / fname).is_file():
+                (store / fname).unlink()
+                removed += 1
+    code, out, _ = run_cmd([psql, "-X", "-tAc", "SELECT coalesce(max(id), 0) FROM res_partner", "-d", db_name])
+    mark_database(db_name, anonymized=_now_iso(), anonymize_version=ANONYMIZE_VERSION,
+                  anonymize_partner_max=out.strip() if code == 0 and out.strip().isdigit() else "0")
     lines = [f"✓ {done} contacts anonymized"]
+    if removed:
+        lines.append(f"✓ {removed} attachment files removed")
     if mentions.strip():
         lines.append(f"⚠ Real names or emails still mentioned inside free text: {mentions.strip()}")
     return True, lines
