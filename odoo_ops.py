@@ -1557,9 +1557,24 @@ BEGIN
 
   -- Attachments stored in the database (their files: FILESTORE_SQL) ----------
   IF pg_temp.has_tab('ir_attachment') THEN
-    UPDATE ir_attachment SET db_datas = NULL, index_content = NULL, description = NULL,
+    -- The same files as FILESTORE_SQL deletes: what people added (PDFs, mail
+    -- attachments, CVs…), pictures of people, signatures. Content images
+    -- (products, events, website…), public files and module data are kept.
+    UPDATE ir_attachment a SET db_datas = NULL, index_content = NULL, description = NULL,
                              name = 'file' || id || coalesce(substring(name FROM '\.[A-Za-z0-9]{1,5}$'), '')
-      WHERE res_model IS NOT NULL AND res_model NOT IN ('ir.ui.view', 'ir.ui.menu', 'ir.module.module', 'res.company');
+      WHERE a.res_model IS NOT NULL
+        AND a.res_model NOT IN ('ir.ui.view', 'ir.ui.menu', 'ir.module.module', 'ir.asset', 'ir.attachment',
+          'res.company', 'res.lang', 'website', 'website.page', 'theme.ir.attachment', 'web_editor.assets',
+          'product.template', 'product.product', 'product.image', 'product.public.category')
+        AND NOT coalesce(a.public, false)
+        AND NOT (a.res_field IS NOT NULL AND a.res_field NOT ILIKE '%signature%'
+                 AND a.res_model NOT IN ('res.partner', 'res.users', 'hr.employee', 'hr.employee.public',
+                                         'hr.applicant', 'hr.candidate', 'hr.version', 'mail.guest'))
+        AND NOT (a.res_model = 'res.partner' AND a.res_id IN (SELECT id FROM csb_keep))
+        AND NOT EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = 'ir.attachment' AND d.res_id = a.id
+                        AND d.module NOT LIKE '\_\_%')
+        AND NOT EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = a.res_model AND d.res_id = a.res_id
+                        AND d.module NOT LIKE '\_\_%');
   END IF;
 
   -- Wizards (transient records) and the live notification bus: emptied, they
@@ -1709,23 +1724,43 @@ SELECT coalesce((SELECT string_agg(place || ' (' || n || ')', ', ' ORDER BY plac
 # carries the current version. Bump both when ANONYMIZE_SQL cleans more.
 ANONYMIZE_VERSION = "2"
 
-# The files of the attachments people added (mails, documents, invoices, pictures, CVs…) are deleted
-# from the filestore; files of records installed by a module, the website, assets and product pictures
-# are kept. The same SQL as claude-sandbox (FILESTORE_SQL): prints the files to delete.
+# The files people added (invoice PDFs, contracts, mail attachments, CVs, documents), the pictures of people and
+# handwritten signatures are deleted from the filestore; everything a module installed (installed or not), public files,
+# the website's images and the pictures of every other record are kept. The same SQL as claude-sandbox (FILESTORE_SQL):
+# prints the files to delete.
 FILESTORE_SQL = r"""SET client_min_messages = warning;
-CREATE TEMP TABLE csb_mods AS SELECT name FROM ir_module_module WHERE state = 'installed';
 CREATE TEMP TABLE csb_kept_models (m text);
 INSERT INTO csb_kept_models VALUES ('ir.ui.view'), ('ir.ui.menu'), ('ir.module.module'), ('ir.asset'),
-  ('res.company'), ('res.lang'), ('website'), ('website.page'), ('theme.ir.attachment'), ('web_editor.assets'),
-  ('product.template'), ('product.product'), ('product.image'), ('product.public.category');
+  ('ir.attachment'), ('res.company'), ('res.lang'), ('website'), ('website.page'), ('theme.ir.attachment'),
+  ('web_editor.assets'), ('product.template'), ('product.product'), ('product.image'), ('product.public.category');
+CREATE TEMP TABLE csb_person_models (m text);
+INSERT INTO csb_person_models VALUES ('res.partner'), ('res.users'), ('hr.employee'), ('hr.employee.public'),
+  ('hr.applicant'), ('hr.candidate'), ('hr.version'), ('mail.guest');
+-- Partners that aren't people: your companies, OdooBot, AI agents, chatbots.
+CREATE TEMP TABLE csb_keep_partners AS
+  SELECT partner_id AS id FROM res_company WHERE partner_id IS NOT NULL
+  UNION SELECT partner_id FROM res_users WHERE id = 1 AND partner_id IS NOT NULL;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'ai_agent' AND column_name = 'partner_id') THEN
+    EXECUTE 'INSERT INTO csb_keep_partners SELECT partner_id FROM ai_agent WHERE partner_id IS NOT NULL';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'chatbot_script' AND column_name = 'operator_partner_id') THEN
+    EXECUTE 'INSERT INTO csb_keep_partners SELECT operator_partner_id FROM chatbot_script WHERE operator_partner_id IS NOT NULL';
+  END IF;
+END $$;
 CREATE TEMP TABLE csb_kept_att AS
   SELECT a.id, a.store_fname FROM ir_attachment a
    WHERE a.store_fname IS NOT NULL
-     AND (a.res_model IS NULL OR a.res_model IN (SELECT m FROM csb_kept_models)
+     AND (a.res_model IS NULL OR a.res_model IN (SELECT m FROM csb_kept_models) OR a.public
+          OR (a.res_field IS NOT NULL AND a.res_field NOT ILIKE '%signature%'
+              AND a.res_model NOT IN (SELECT m FROM csb_person_models))
+          OR (a.res_model = 'res.partner' AND a.res_id IN (SELECT id FROM csb_keep_partners))
           OR EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = 'ir.attachment' AND d.res_id = a.id
-                     AND d.module IN (SELECT name FROM csb_mods))
+                     AND d.module NOT LIKE '\_\_%')
           OR EXISTS (SELECT 1 FROM ir_model_data d WHERE d.model = a.res_model AND d.res_id = a.res_id
-                     AND d.module IN (SELECT name FROM csb_mods)));
+                     AND d.module NOT LIKE '\_\_%'));
 CREATE TEMP TABLE csb_files AS
   SELECT store_fname FROM ir_attachment
    WHERE store_fname IS NOT NULL AND id NOT IN (SELECT id FROM csb_kept_att)
