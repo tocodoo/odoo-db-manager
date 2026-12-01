@@ -23,8 +23,6 @@ struct NewDatabaseSheet: View {
     @ViewState private var dropTargeted = false
     @ViewState private var lastSuggested = ""
     @ViewState private var neutralize = true
-    @ViewState private var anonymize = false
-    @ViewState private var keepFilestore = false
     @ViewState private var startAfter = true
     @ViewState private var job: Job?
 
@@ -105,20 +103,7 @@ struct NewDatabaseSheet: View {
                             Text("Drop a backup .zip, a dump or a folder on this window: both fields are filled.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Toggle("Neutralize (admin/admin, crons and mail servers off)",
-                               isOn: anonymize ? .constant(true) : $neutralize)
-                            .disabled(anonymize)
-                        Toggle(isOn: $anonymize.animation()) {
-                            Text("Anonymize")
-                            Text("No personal data left: contacts, users, leads, chatter, employees… are rewritten in place, invoices and quotes stay valid.")
-                        }
-                        .onChange(of: anonymize) { if anonymize { keepFilestore = false } }
-                        if anonymize && filestore != nil {
-                            Toggle(isOn: $keepFilestore) {
-                                Text("Keep the attachment files")
-                                Text("Invoice PDFs, contracts and mail attachments hold private data: deleted by default. Module files (app icons, website images) are always kept.")
-                            }
-                        }
+                        Toggle("Neutralize (admin/admin, crons and mail servers off)", isOn: $neutralize)
                     }
                 }
                 Section {
@@ -241,20 +226,13 @@ struct NewDatabaseSheet: View {
         if restore, let dumpURL {
             args += ["--dump", dumpURL.path]
             if let filestore { args += ["--filestore", filestore.path] }
-            if anonymize {
-                args.append("--anonymize")
-                if keepFilestore { args.append("--keep-filestore") }
-            } else if !neutralize {
-                args.append("--no-sanitize")
-            }
+            if !neutralize { args.append("--no-sanitize") }
         }
         if !startAfter { args.append("--no-start") }
         let db = name
         Task {
             await store.perform("Create \(db)", db: db, busyLabel: "Creating…", args: args, onJob: { job = $0 }) { r in
-                let base = r.url != nil ? "\(db) is ready — admin / admin" : "\(db) created"
-                let done = r.anonymized.map { "\(base) (\($0))" } ?? base
-                return r.anonymizeWarning.map { "\(done)\n⚠ \($0)" } ?? done
+                r.url != nil ? "\(db) is ready — admin / admin" : "\(db) created"
             }
         }
     }

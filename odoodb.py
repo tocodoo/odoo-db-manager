@@ -6,10 +6,6 @@ Every command accepts --json (machine-readable result on stdout; progress on std
   odoodb list                         all databases (real version, running, port, size)
   odoodb info <db>                    everything about one database (repos, modules, issues…)
   odoodb create <db> -b 19.0 -m sale  create a database (and start it)
-  odoodb create <db> --dump b.zip --anonymize
-                                      restore a backup without personal data (attachment files deleted)
-  odoodb duplicate <db> <new> [--anonymize]
-                                      copy a database; --anonymize only touches the copy
   odoodb start|stop|restart <db>      run it in the background (logs captured)
   odoodb start <db> --alongside       next to the running ones: free port, another version from a temporary worktree
   odoodb logs <db> [-f] [--errors]    server log
@@ -133,12 +129,6 @@ def cmd_info(a):
     if res.get("custom_modules"):
         print(f"  custom       {', '.join(res['custom_modules'])}")
     print(f"  company      {res.get('company') or '—'} · {res.get('users') or 0} users · last login {_ago(res.get('last_login'))}")
-    if res.get("origin"):
-        o = res["origin"]
-        src = (f"dump {o['dump']}" + (f" ({o['dump_date'][:10]})" if o.get("dump_date") else "")
-               if o.get("dump") else "dump" if o.get("from_dump") else "not from a dump")
-        print(f"  origin       {src} · {'anonymized' if o.get('anonymized') else 'not anonymized'}"
-              f" · {'sanitized' if o.get('sanitized') else 'not sanitized'}")
     print(f"  languages    {', '.join(l['code'] for l in res.get('languages', [])) or '—'}")
     print(f"  script       {(res.get('script') or {}).get('path') or '—'}")
     print(f"  log          {res['log']['path'] if res['log']['exists'] else '—'}")
@@ -174,12 +164,10 @@ def cmd_create(a):
     res = T.create(a.db, branch=a.branch or "", modules=_csv(a.modules), addons=a.addons or [],
                    dump=a.dump or "", filestore=a.filestore or "", sanitize=not a.no_sanitize,
                    start_server=not a.no_start, force=a.force, subdir=a.folder or "", log=log,
-                   timeout=a.timeout, anonymize=a.anonymize, keep_filestore=a.keep_filestore)
+                   timeout=a.timeout)
     if JSON:
         return res
     print(f"\n{'✓' if res.get('ok') else '✗'} {res['name']} ({res['branch']})")
-    if res.get("anonymized"):
-        print(f"  anonymized: {res['anonymized']}")
     if res.get("url"):
         print(f"  {res['url']}  (admin / admin)")
     print(f"  script: {res['script']}")
@@ -374,7 +362,7 @@ def cmd_neutralize(a):
 
 
 def cmd_duplicate(a):
-    res = T.duplicate(a.src, a.new, anonymize=a.anonymize, keep_filestore=a.keep_filestore, log=log)
+    res = T.duplicate(a.src, a.new)
     if JSON:
         return res
     print(res["message"])
@@ -680,10 +668,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dump", help="restore this .sql dump instead of a fresh database")
     s.add_argument("--filestore", help="filestore folder that goes with the dump")
     s.add_argument("--no-sanitize", action="store_true", help="keep the dump as is (no neutralisation)")
-    s.add_argument("--anonymize", action="store_true",
-                   help="rewrite every contact (Contact 123, contact123@example.com), users, leads, chatter, "
-                        "employees… so no personal data is left; also neutralizes. The attachment files people added are deleted, module files (app icons…) kept")
-    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: keep the attachment files people added too (PDFs, contracts…)")
     s.add_argument("--no-start", action="store_true", help="initialise then stop (no server left running)")
     s.add_argument("--folder", help="subfolder of the scripts folder for the launch script")
     s.add_argument("--force", action="store_true", help="switch branch even if other databases run")
@@ -769,9 +753,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("duplicate", cmd_duplicate, "copy a database (+ filestore + script)")
     s.add_argument("src")
     s.add_argument("new")
-    s.add_argument("--anonymize", action="store_true",
-                   help="anonymize and neutralize the copy (never the source); the attachment files people added are deleted")
-    s.add_argument("--keep-filestore", action="store_true", help="with --anonymize: keep the attachment files people added too (PDFs, contracts…)")
 
     s = add("rename", cmd_rename, "rename a database (+ filestore + script)")
     s.add_argument("old")

@@ -617,7 +617,6 @@ def database_info(db: str, with_modules: bool = False) -> dict:
         details["admin_login"] = rows[0][0] if ok and rows else None
         ok, rows = psql(db, "SELECT value FROM ir_config_parameter WHERE key = 'web.base.url'")
         details["base_url"] = rows[0][0] if ok and rows else None
-        details["origin"] = _origin(db)
 
     modules = list_modules(db, addons) if summary.get("is_odoo") else []
     custom = [m["name"] for m in modules if m["source"] == "custom" and m["state"] == "installed"]
@@ -659,35 +658,6 @@ def database_info(db: str, with_modules: bool = False) -> dict:
     if with_modules:
         info["modules"] = modules
     return info
-
-
-_ORIGIN_SQL = """
-SELECT key, value FROM ir_config_parameter
- WHERE key IN ('odoodb.dump', 'odoodb.dump_date', 'odoodb.anonymized', 'odoodb.sanitized', 'database.is_neutralized')
-    OR (key = 'database.uuid' AND value = 'trululu')
-UNION ALL
-SELECT 'anonymized_contacts', 'yes'
- WHERE EXISTS (SELECT 1 FROM res_partner WHERE email ~ '^contact[0-9]+@example\\.com$')
-"""
-
-
-def _origin(db: str) -> dict:
-    """Restored from a dump, anonymized, sanitized/neutralized: what odoodb wrote in the database
-    when it did it; for older databases, guessed from what the operation leaves (uuid 'trululu',
-    contactN@example.com contacts, Odoo's own database.is_neutralized)."""
-    ok, rows = psql(db, _ORIGIN_SQL)
-    p = {r[0]: r[1] for r in rows if len(r) > 1} if ok else {}
-    sanitized = p.get("odoodb.sanitized") or ""
-    return {
-        "dump": p.get("odoodb.dump") or None,
-        "dump_date": p.get("odoodb.dump_date") or None,
-        "from_dump": bool(p.get("odoodb.dump") or "database.uuid" in p),
-        "anonymized": bool(p.get("odoodb.anonymized") or "anonymized_contacts" in p),
-        "anonymized_date": p.get("odoodb.anonymized") or None,
-        "sanitized": bool(sanitized or "database.uuid" in p
-                          or (p.get("database.is_neutralized") or "").lower() in ("true", "1")),
-        "sanitized_date": sanitized or None,
-    }
 
 
 def _count_by(modules: list[dict]) -> dict:
@@ -1663,8 +1633,7 @@ def neutralize(db: str, log: Log = None) -> dict:
 
 def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addons: Optional[list[str]] = None,
            dump: str = "", filestore: str = "", sanitize: bool = True, start_server: bool = True,
-           force: bool = False, subdir: str = "", log: Log = None, timeout: int = 1800,
-           anonymize: bool = False, keep_filestore: bool = False) -> dict:
+           force: bool = False, subdir: str = "", log: Log = None, timeout: int = 1800) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", db or ""):
         raise DBError("Invalid database name (letters, digits, '-', '_' and '.' only).", code="bad_args")
     if db in database_names():
@@ -1680,26 +1649,16 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
             raise DBError(f"Dump not found: {dump}", code="bad_args")
         if log:
             log(f"→ Restoring {dump}")
-        dump_name = dump
         dump, filestore = _prepare_dump(Path(dump).expanduser(), filestore, log)
-        if anonymize and filestore and not keep_filestore and log:
-            # Copied, so that module files (app icons, website images…) stay; the attachment files
-            # people added (PDFs, contracts, mail attachments) are deleted once anonymized.
-            log("○ Filestore copied; the attachment files people added are deleted after the anonymization")
         if _is_custom_dump(dump):
-            ok, msg, lines = _restore_custom(db, dump, filestore, sanitize, anonymize, keep_filestore)
+            ok, msg, lines = _restore_custom(db, dump, filestore, sanitize)
         else:
-            ok, msg, lines = ops.create_db_from_dump(db, dump, filestore_path=filestore or None, sanitize=sanitize,
-                                                     anonymize=anonymize, keep_files=keep_filestore)
+            ok, msg, lines = ops.create_db_from_dump(db, dump, filestore_path=filestore or None, sanitize=sanitize)
         for line in lines:
             if log:
                 log(line)
         if not ok:
-            raise DBError(msg, code="anonymize" if anonymize and "anonymized" in msg else "restore",
-                          hint=next((x for x in lines if "Anonymization" in x), ""))
-        anonymized = next((x[2:] for x in lines if x.endswith("contacts anonymized")), "")
-        anon_warning = next((x[2:] for x in lines if x.startswith("⚠ Real names")), "")
-        ops.mark_database(db, dump=Path(dump_name).name, dump_date=ops._now_iso())
+            raise DBError(msg, code="restore")
         branch = branch or branch_for_series(_db_summary(db).get("series", "")) or code_series()
     branch = branch or ops.get_current_branch(str(community_path())) or "19.0"
     msg = ensure_branch(branch, db=db, force=force, log=log)
@@ -1730,10 +1689,6 @@ def create(db: str, branch: str = "", modules: Optional[list[str]] = None, addon
     if log:
         log(f"✓ Launch script: {script}")
     result = {"ok": True, "name": db, "branch": branch, "script": script, "addons_path": addons_path.split(",")}
-    if dump and anonymize:
-        result["anonymized"] = anonymized
-        if anon_warning:
-            result["anonymize_warning"] = anon_warning
     if dump and not start_server:
         return result
     if not start_server:
@@ -1791,8 +1746,7 @@ def _prepare_dump(path: Path, filestore: str, log: Log) -> tuple[str, str]:
     return str(path), filestore
 
 
-def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool,
-                    anonymize: bool = False, keep_files: bool = False) -> tuple[bool, str, list[str]]:
+def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool) -> tuple[bool, str, list[str]]:
     lines = []
     code, out, err = _run([ops._find_createdb(), db])
     if code != 0:
@@ -1808,54 +1762,17 @@ def _restore_custom(db: str, dump: str, filestore: str, sanitize: bool,
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(filestore, dest, dirs_exist_ok=True)
         lines.append(f"✓ Filestore copied to {dest}")
-    if anonymize:
-        ok, anon = ops.anonymize_database(db, keep_files=keep_files)
-        lines.extend(anon)
-        if not ok:
-            ops.drop_failed_copy(db)
-            return False, f"{db} could not be anonymized: it was deleted.", lines
-    if sanitize or anonymize:
+    if sanitize:
         lines.extend(ops.sanitize_database(db))
     return True, f"{db} restored", lines
 
 
-def duplicate(src: str, new: str, anonymize: bool = False, keep_filestore: bool = False, log: Log = None) -> dict:
-    """Copies a database. With `anonymize`, only the NEW database is anonymized then neutralized
-    (the source is never touched): its filestore is copied, then the attachment files people added are
-    deleted (module files such as app icons stay), unless `keep_filestore`."""
-    if anonymize and new == src:
-        raise DBError("The anonymized copy needs another name than its source.", code="bad_args")
-    ok, msg = ops.duplicate_database(src, new, copy_filestore=True)
+def duplicate(src: str, new: str) -> dict:
+    ok, msg = ops.duplicate_database(src, new)
     if not ok:
         raise DBError(msg, code="duplicate")
-    if log:
-        for line in msg.split(" • "):
-            log(line)
-    result = {"ok": True, "name": new, "source": src, "message": msg}
-    if anonymize:
-        if log:
-            log(f"→ Anonymizing {new}")
-        ok, lines = ops.anonymize_database(new, keep_files=keep_filestore)
-        for line in lines:
-            if log:
-                log(line)
-        if not ok:
-            ops.drop_failed_copy(new, with_script=True)
-            raise DBError(f"{new} could not be anonymized: the copy was deleted. {src} is untouched.",
-                          hint=lines[-1] if lines else "", code="anonymize")
-        cleaned = ops.sanitize_database(new)
-        lines += cleaned
-        if log:
-            for line in cleaned:
-                log(line)
-        result.update(anonymized=lines[0][2:], log=lines,
-                      message=f"{new} created from {src}, anonymized ({lines[0][2:]}) — admin / admin")
-        warning = next((x[2:] for x in lines if x.startswith("⚠ Real names")), "")
-        if warning:
-            result["anonymize_warning"] = warning
-    else:
-        history.copy(src, new)  # past logs can hold personal data: not for an anonymized copy
-    return result
+    history.copy(src, new)
+    return {"ok": True, "name": new, "source": src, "message": msg}
 
 
 def rename(old: str, new: str) -> dict:
