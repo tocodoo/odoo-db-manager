@@ -1339,7 +1339,7 @@ SANITIZE_STATEMENTS: list[tuple[str, str]] = [
 ]
 
 
-# Anonymisation d'une COPIE de base (exactement le même SQL que claude-sandbox --pg-copy, à garder
+# Anonymisation d'une COPIE de base (exactement le même SQL que claude-sandbox, à garder
 # synchronisé) : chaque contact est réécrit sur place ("Contact 123", contact123@example.com, sans
 # téléphone, adresse, TVA, notes ni photo) pour que factures, devis et leads restent valides ;
 # utilisateurs, CRM, chatter, RH (dont hr_version en 19.3+), helpdesk, paiements… aussi. Puis une
@@ -1348,8 +1348,8 @@ SANITIZE_STATEMENTS: list[tuple[str, str]] = [
 # À lancer en une transaction, AVANT le sanitize. Sortie : nombre de contacts anonymisés, puis
 # "<fuites><TAB><mentions>" : fuites = 0 ou les colonnes qui gardent une vraie valeur (refus),
 # mentions = les colonnes de texte libre qui citent encore un vrai nom (avertissement).
-ANONYMIZE_SQL = r"""-- Anonymize a COPY of an Odoo database (the same SQL as claude-sandbox --pg-copy:
--- keep both in sync).
+ANONYMIZE_SQL = r"""-- Anonymize a COPY of an Odoo database (the same SQL as claude-sandbox: keep
+-- both in sync).
 -- Every contact is rewritten in place ("Contact 123", contact123@example.com,
 -- no phone, address, VAT, notes or picture): invoices, quotes, leads… keep
 -- working (amounts, products, states), but nothing personal is left. Your own
