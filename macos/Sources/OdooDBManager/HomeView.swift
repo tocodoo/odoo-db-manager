@@ -121,7 +121,7 @@ struct HomeView: View {
                 ContentUnavailableView {
                     Label("No database yet", systemImage: "cylinder.split.1x2")
                 } description: {
-                    Text("Create one here, or ask any Claude agent: “create an Odoo 19 database with sale”.")
+                    Text("Create one here, or with `odoodb create`.")
                 } actions: {
                     Button("New Database") { store.newDatabase = NewDatabaseRequest() }.buttonStyle(.borderedProminent)
                 }

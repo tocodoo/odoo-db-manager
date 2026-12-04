@@ -87,7 +87,6 @@ struct RootView: View {
             }
         }
         .task {
-            if let db = DevSnapshot.openDB { path = [db] }
             await store.refresh()
             store.startPolling()
             // Offline check at launch (no GitHub round trip). Until the setup assistant is finished, it opens
@@ -104,16 +103,6 @@ struct RootView: View {
                 }
             }
             if store.setup?.blocking == true || store.list == nil { store.setupShown = true }
-            if let kind = DevSnapshot.terminal, let db = DevSnapshot.openDB { store.openTerminal(db, kind: kind) }
-            if DevSnapshot.scriptEditor, let db = DevSnapshot.openDB { store.editScript(db) }
-            if DevSnapshot.sheet == "setup" || DevSnapshot.sheet == "env" { store.setupShown = true }
-            if DevSnapshot.sheet == "new" { store.newDatabase = NewDatabaseRequest() }
-            if let s = DevSnapshot.sheet, s.hasPrefix("dump:") {
-                store.newDatabase = NewDatabaseRequest(dropped: URL(fileURLWithPath: String(s.dropFirst(5))))
-            }
-            if DevSnapshot.sheet == "reset", let db = DevSnapshot.openDB { store.confirmReset(db) }
-            if DevSnapshot.sheet == "parallel", let db = DevSnapshot.openDB { store.parallelStart = ParallelStartRequest(db: db, inTerminal: false) }
-            await DevSnapshot.run(store: store)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openDatabase)) { note in
             if let name = note.object as? String { path = [name] }

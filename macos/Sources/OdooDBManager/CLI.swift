@@ -8,7 +8,7 @@ struct CLIError: LocalizedError, Decodable {
     var errorDescription: String? { error }
 }
 
-/// Runs the `odoodb` command line, the single source of truth shared with the agents.
+/// Runs the `odoodb` command line, the single source of truth shared with the command line.
 enum CLI {
     /// Folder of the Python project (odoodb.py, dbtools.py…).
     static let repo: URL = {

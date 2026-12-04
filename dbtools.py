@@ -1,6 +1,6 @@
 """Monitoring, diagnostic and lifecycle of local Odoo databases.
 
-Single source of truth used by the `odoodb` CLI, the MCP server and the macOS app.
+Single source of truth used by the `odoodb` CLI and the macOS app.
 Everything returns plain dicts (JSON-serialisable).
 """
 from __future__ import annotations
@@ -2011,8 +2011,8 @@ def set_port(db: str, port: Optional[int]) -> dict:
 # Translation
 # --------------------------------------------------------------------------- #
 
-def translate(db: str, module: str, lang: str, out: str = "", ai: bool = True, log: Log = None) -> dict:
-    """Export the module's .po for `lang`, translate it with the configured AI, write it.
+def translate(db: str, module: str, lang: str, out: str = "", log: Log = None) -> dict:
+    """Export the module's .po for `lang` (current translations, to complete by hand) and write it.
 
     Default destination: the module's own i18n/ folder (custom modules), else ~/Downloads."""
     require_db(db)
@@ -2037,25 +2037,13 @@ def translate(db: str, module: str, lang: str, out: str = "", ai: bool = True, l
     if not ok:
         raise DBError(po_or_err, code="export")
     content = Path(po_or_err).read_text(encoding="utf-8")
-    if ai:
-        import ai_translate
-        mode = config.get_ai_mode() or "claude_cli"
-        if log:
-            log(f"→ Translating with {'Claude Code' if mode == 'claude_cli' else config.get_ai_api_provider()}")
-        if mode == "api_key":
-            provider = config.get_ai_api_provider()
-            ok, content = ai_translate.translate_with_api_key(content, lang, provider, config.get_ai_api_key(provider), on_output=log)
-        else:
-            ok, content = ai_translate.translate_with_claude_cli(content, lang, on_output=log)
-        if not ok:
-            raise DBError(content, code="ai")
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(content, encoding="utf-8")
     entries = content.count('\nmsgid "') - 1
     if log:
         log(f"✓ Written {dest}")
     return {"ok": True, "name": db, "module": module, "lang": lang, "path": str(dest),
-            "translated": ai, "entries": max(entries, 0)}
+            "entries": max(entries, 0)}
 
 
 # --------------------------------------------------------------------------- #
@@ -2071,7 +2059,6 @@ def is_up(url: str, timeout: float = 1.5) -> bool:
 
 
 def settings() -> dict:
-    cfg = config._load_config()
     return {
         "ok": True,
         "community_path": str(community_path()),
@@ -2082,7 +2069,6 @@ def settings() -> dict:
         "psql": ops._find_psql(),
         "terminal_app": config.get_terminal_app(),
         "default_port": config.get_odoo_http_port(),
-        "ai_mode": cfg.get("ai_mode") or "claude_cli",
         "logs_dir": str(LOG_DIR),
         "config_file": config._config_path(),
     }

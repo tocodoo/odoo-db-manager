@@ -67,7 +67,7 @@ struct SetupView: View {
         .safeAreaInset(edge: .bottom) {
             if footer { checklistFooter }
         }
-        .task { await store.loadSetup(); if DevSnapshot.sheet == "env" { newEnvironment = true } }
+        .task { await store.loadSetup() }
         .sheet(isPresented: $newEnvironment) { NewEnvironmentSheet() }
         .sheet(item: $terminal) { s in
             TerminalSheet(session: s) { Task { await store.loadSetup() } }
@@ -306,7 +306,7 @@ struct SetupSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Setup").font(.title2.weight(.semibold))
-                    Text("What this Mac needs to run Odoo databases. Agents: `odoodb setup`.")
+                    Text("What this Mac needs to run Odoo databases. Command line: `odoodb setup`.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()

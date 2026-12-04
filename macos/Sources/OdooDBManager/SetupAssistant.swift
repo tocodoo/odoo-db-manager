@@ -43,8 +43,7 @@ struct SetupAssistant: View {
                 + "or clone them here (GitHub command) or in GitHub Desktop."
             case .python: "One environment per Odoo version, with the packages its requirements need. "
                 + "Each takes a few minutes."
-            case .ready: "Create your first database, or ask any Claude agent: "
-                + "“create an Odoo 19 database with sale and start it”."
+            case .ready: "Create your first database here, or with `odoodb create`."
             }
         }
     }

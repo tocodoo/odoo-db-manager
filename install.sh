@@ -8,7 +8,7 @@
 # Python 3.10+), always installs from a git clone so the app can update itself
 # from GitHub (clones the repo to ~/odoodbmanager when run from anywhere else),
 # then installs:
-#   - the `odoodb` command and the Claude skill / MCP server (agents use them),
+#   - the `odoodb` command,
 #   - the native macOS app (SwiftUI, built here), a monitor driving `odoodb`.
 # Running it again updates everything (`--update` after a git pull).
 set -euo pipefail
@@ -108,8 +108,8 @@ echo "… installing dependencies"
 "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -r requirements.txt
 ok "Dependencies installed"
 
-# 5. odoodb for agents: command, Claude Code skill, Claude Desktop MCP server
-bash "$HERE/agent/install-agent.sh"
+# 5. The odoodb command
+bash "$HERE/install-cli.sh"
 
 # 6. The native app (SwiftUI). GitHub builds it with Xcode for every change of macos/ (workflow "app"):
 # that build is used when it matches this clone's macos/ folder, so the Swift version of this Mac does
@@ -173,8 +173,7 @@ cat <<'EOF'
 
 ────────────────────────────────────────────────────────────
 Done. Odoo Database Manager is open (icon in the menu bar).
-Agents: any Claude Code session now knows the `odoodb` command
-(try: "create an Odoo 19 database with sale and start it").
+Command line: `odoodb --help`.
 Updates: run this command again, or `odoodb self-update`.
 ────────────────────────────────────────────────────────────
 EOF

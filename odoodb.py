@@ -448,7 +448,7 @@ def cmd_open(a):
 
 
 def cmd_translate(a):
-    res = T.translate(a.db, a.module, a.lang, out=a.out or "", ai=not a.no_ai, log=log)
+    res = T.translate(a.db, a.module, a.lang, out=a.out or "", log=log)
     if JSON:
         return res
     print(f"✓ {res['path']}")
@@ -789,12 +789,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("open", cmd_open, "open in the browser")
     s.add_argument("db")
 
-    s = add("translate", cmd_translate, "export a module's .po and translate it with AI")
+    s = add("translate", cmd_translate, "export a module's .po for a language")
     s.add_argument("db")
     s.add_argument("-m", "--module", required=True)
     s.add_argument("-l", "--lang", required=True, help="e.g. fr_FR, nl_BE")
     s.add_argument("-o", "--out", help="file or folder (default: the module's i18n/ folder)")
-    s.add_argument("--no-ai", action="store_true", help="only export the .po")
 
     s = add("branches", cmd_branches, "branches available in core")
     s.add_argument("--remote", action="store_true", help="also the version branches on GitHub not fetched yet")

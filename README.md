@@ -4,13 +4,12 @@
 
 # Odoo Database Manager
 
-**See every local Odoo database at a glance. Let your agents create, run and repair them.**
+**See every local Odoo database at a glance. Create, run and repair them.**
 
-A native macOS app (SwiftUI) that monitors your databases, and the `odoodb` command that every Claude agent uses to drive them.
+A native macOS app (SwiftUI) that monitors your databases, and the `odoodb` command that drives them. No AI built in.
 
 ![macOS](https://img.shields.io/badge/macOS_14+-1a1a1a?style=flat-square&logo=apple&logoColor=white)
 ![Odoo 17 · 18 · 19 · saas](https://img.shields.io/badge/Odoo-17_·_18_·_19_·_saas-714B67?style=flat-square)
-![Agents](https://img.shields.io/badge/Claude-skill_+_MCP-d97757?style=flat-square)
 
 </div>
 
@@ -33,8 +32,6 @@ It takes about two minutes: the app is compiled on your Mac. If a window asks to
 
 **3. Follow the setup assistant.** It opens at the first launch and installs and configures everything from the app, step by step: **Tools** (PostgreSQL, the GitHub command `gh`, GitHub Desktop, pyenv, wkhtmltopdf: **Install All**), **GitHub** (sign in), **Odoo Code** (locate the community and enterprise folders you already have, or clone them with `gh` or GitHub Desktop), **Python** (one environment per Odoo version). It comes back at each launch until it is finished; afterwards the full checklist is in the toolbar (the wrench) and **Settings › Setup**. Paths (community, enterprise, launch scripts, pyenv) are in **Settings › General**, detected from your previous settings if you used an older version.
 
-**4. Restart Claude Desktop** if you use it, so it picks up the `odoo-databases` MCP server. Claude Code needs nothing: new sessions see the skill.
-
 That's it. Running the same line again repairs or updates everything.
 
 ### What the install does
@@ -44,16 +41,14 @@ That's it. Running the same line again repairs or updates everything.
 | **Command Line Tools** | Git and Swift, from Apple, if missing |
 | **Python 3.10+** | Homebrew if you have it, otherwise python.org (signature checked), if missing |
 | **The clone** | this repository in `~/odoodbmanager` (`ODOO_DB_MANAGER_DIR` to change it), with a Python environment in `venv/` |
-| **`odoodb`** | `~/.local/bin/odoodb`, the command agents and the app use |
-| **Claude Code skill** | `~/.claude/skills/odoo-db` (a link to `agent/skills/odoo-db` in the clone) |
-| **Claude Desktop** | the `odoo-databases` MCP server added to `claude_desktop_config.json` (only if Claude Desktop is installed) |
+| **`odoodb`** | `~/.local/bin/odoodb`, the command the app uses |
 | **The app** | built from `macos/`, installed in `/Applications` (or `~/Applications` without admin rights) |
 
 Your settings stay in `~/Library/Application Support/Odoo Database Manager/config.json`, your launch scripts where they are.
 
 ### Coming from version 2 (web app)
 
-Paste the install line again: it replaces the old app. The web interface and the built-in AI assistant are gone; ask any Claude agent instead (see below). Your databases, launch scripts and settings are kept. The website theme generator is now `odoodb scaffold <name> -o <folder>`.
+Paste the install line again: it replaces the old app. The web interface and the built-in AI assistant are gone. Your databases, launch scripts and settings are kept. The website theme generator is now `odoodb scaffold <name> -o <folder>`.
 
 ### From a clone (developers)
 
@@ -61,7 +56,7 @@ Paste the install line again: it replaces the old app. The web interface and the
 git clone https://github.com/tocodoo/odoo-db-manager.git && cd odoo-db-manager
 ./install.sh                  # everything, as above, but runs this clone
 macos/build.sh                # only rebuild the app (into macos/build/)
-agent/install-agent.sh        # only odoodb + skill + MCP
+./install-cli.sh              # only the odoodb command
 ```
 
 ## The app: a monitor
@@ -73,21 +68,15 @@ agent/install-agent.sh        # only odoodb + skill + MCP
   - **Logs**: live server log, errors highlighted.
   - **History**: every warning, error and traceback the server logged, folded with a count and first / last time, kept across restarts (`odoodb history <db>`).
   - **Terminal**: built-in terminal — run the server in the foreground (Ctrl+C, breakpoints, colored log, still captured for Logs and History), an Odoo shell, or zsh with the database's Python environment. **Start in Terminal** uses it; the external app (Warp, Terminal, iTerm2) stays available. Quitting the app stops what runs in it.
-  - **Translate**: pick a module and a language, get the translated `.po` in the module's `i18n/` folder.
+  - **Translations**: pick a module and a language, export its `.po` to the module's `i18n/` folder, to translate by hand.
 - **Setup**: PostgreSQL, clones and their access to GitHub, GitHub CLI / GitHub Desktop, pyenv environments and their missing packages, wkhtmltopdf — each with the button that installs or fixes it. A database page also warns when its environment lacks a package (from `requirements.txt` or a module's `external_dependencies`) or wkhtmltopdf is missing, and says where to install it.
 - **Branches**: still one checkout switched per database; a branch not downloaded yet (single-branch or shallow clone) is fetched from GitHub when a database needs it. Repositories behind their remote get a **Pull** button, and open in GitHub Desktop or on github.com.
 - **Menu bar**: running databases with Open / Restart / Stop.
 - Drop an Odoo backup (`.zip`, `.sql`, `.dump`) on the window to restore it.
 
-## Agents: `odoodb`
+## Command line: `odoodb`
 
-Any Claude Code session knows how to create, start and repair your databases (the install adds the **`odoo-db` skill** to `~/.claude/skills`). Claude Desktop gets the same through the **`odoo-databases` MCP server**. Just ask:
-
-> *Create an Odoo 19 database with website and my_module from ~/odoo/psbe-custom, then start it.*
-> *The database bike won't start, fix it.*
-> *Translate website_toco in Dutch (BE).*
-
-Or use it yourself:
+Everything the app does, from the Terminal:
 
 ```bash
 odoodb list                                 # all databases
@@ -100,7 +89,7 @@ odoodb logs bike --errors
 odoodb doctor bike && odoodb repair bike
 odoodb update bike -m my_module
 odoodb reset bike --yes                     # drop + recreate fresh, same name/script/addons/port
-odoodb translate bike -m my_module -l fr_FR
+odoodb translate bike -m my_module -l fr_FR  # exports the .po (no translation)
 odoodb --help
 ```
 
@@ -135,15 +124,15 @@ Add `--json` for machine-readable output. Databases started by `odoodb` (or the 
 | `odoo_ops.py`, `config.py` | git, pyenv, PostgreSQL helpers; settings in `~/Library/Application Support/Odoo Database Manager/config.json` |
 | `toolchain.py` | what the Mac needs (`odoodb setup`, `odoodb env`): Postgres.app, clones, GitHub, pyenv environments, wkhtmltopdf |
 | `macos/` | the SwiftUI app (Swift package, built with the Command Line Tools: `macos/build.sh`). It only calls `odoodb --json`. |
-| `agent/` | the Claude Code skill, the MCP server, `install-agent.sh` |
+| `install-cli.sh` | installs the `odoodb` command |
 
 To uninstall:
 
 ```bash
-rm -rf "/Applications/Odoo Database Manager.app" ~/odoodbmanager ~/.local/bin/odoodb ~/.claude/skills/odoo-db
+rm -rf "/Applications/Odoo Database Manager.app" ~/odoodbmanager ~/.local/bin/odoodb
 # and the line ending with "# odoodb" in ~/.zprofile
 ```
 
-then remove the `odoo-databases` entry from `~/Library/Application Support/Claude/claude_desktop_config.json`. Your databases and launch scripts are not touched.
+Your databases and launch scripts are not touched.
 
 </details>

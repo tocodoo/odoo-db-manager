@@ -42,7 +42,7 @@ struct NewEnvironmentSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New Python Environment").font(.title2.weight(.semibold))
-                    Text("A pyenv environment. Agents: `odoodb env create`.").font(.caption).foregroundStyle(.secondary)
+                    Text("A pyenv environment. Command line: `odoodb env create`.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }

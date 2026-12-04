@@ -2001,11 +2001,6 @@ def export_module_po(
     return True, str(po_path)
 
 
-def install_claude_cli_in_terminal() -> tuple[bool, str]:
-    """Ouvre le terminal configuré et lance l'installeur officiel de Claude Code."""
-    return _launch_in_terminal("curl -fsSL https://claude.ai/install.sh | bash", cwd=str(Path.home()))
-
-
 def clear_module_locks(db_name: str) -> bool:
     """Nettoie les verrous de modules Odoo."""
     if not db_exists(db_name):

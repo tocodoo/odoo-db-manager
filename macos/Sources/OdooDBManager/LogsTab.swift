@@ -86,7 +86,7 @@ struct LogsTab: View {
                 }
             } else if lines.isEmpty {
                 ContentUnavailableView("No log yet", systemImage: "text.alignleft",
-                                       description: Text("Logs appear here when the database is started from this app or by an agent."))
+                                       description: Text("Logs appear here when the database is started from this app or with `odoodb`."))
             } else {
                 logView
             }

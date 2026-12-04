@@ -5,7 +5,6 @@ struct TranslateTab: View {
     var info: DBInfo
     @ViewState private var module = ""
     @ViewState private var lang = "fr_FR"
-    @ViewState private var useAI = true
     @ViewState private var customDest: URL?
     @ViewState private var job: Job?
 
@@ -37,8 +36,8 @@ struct TranslateTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Translate a module").font(.title2.weight(.semibold))
-                    Text("Exports the module's terms from this database, translates them with Claude and writes the .po file.")
+                    Text("Export a module's terms").font(.title2.weight(.semibold))
+                    Text("Exports the module's terms from this database to a .po file, to translate by hand.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -56,7 +55,6 @@ struct TranslateTab: View {
                     Picker("Language", selection: $lang) {
                         ForEach(languageOptions, id: \.0) { code, name in Text("\(name) — \(code)").tag(code) }
                     }
-                    Toggle("Translate with AI", isOn: $useAI)
                     LabeledContent("Save to") {
                         HStack {
                             Text(destination).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary).textSelection(.enabled)
@@ -75,7 +73,7 @@ struct TranslateTab: View {
                     }
                     Spacer()
                     Button(action: run) {
-                        Label(useAI ? "Translate" : "Export .po", systemImage: "character.bubble")
+                        Label("Export .po", systemImage: "character.bubble")
                             .frame(minWidth: 110)
                     }
                     .buttonStyle(.borderedProminent)
@@ -115,11 +113,10 @@ struct TranslateTab: View {
         let db = info.name
         var args = ["translate", db, "-m", module, "-l", lang]
         if let customDest { args += ["-o", customDest.path] }
-        if !useAI { args.append("--no-ai") }
         let wasRunning = store.isRunning(db)
         Task {
             if wasRunning { await store.runStop(db, keepWorktree: true) }
-            await store.perform("Translate \(module) (\(lang))", db: db, busyLabel: "Translating…", args: args,
+            await store.perform("Export \(module) (\(lang))", db: db, busyLabel: "Exporting…", args: args,
                                 onJob: { job = $0 }) { r in "Written \(r.path ?? "")" }
             if wasRunning { await store.runStart(db) }
         }

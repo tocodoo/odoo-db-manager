@@ -15,16 +15,8 @@ _DEFAULTS = {
     "terminal_app": "Warp",  # Warp, Terminal, iTerm2
     "odoo_http_port": 8069,
     "db_ports": {},
-    "ai_mode": "",  # "" | "api_key" | "claude_cli"
-    "ai_api_provider": "anthropic",  # anthropic | openai | gemini
-    "ai_validated": False,
-    "ai_model": "sonnet",      # modèle de l'assistant (alias Claude Code)
-    "ai_auto_run": False,      # exécuter les actions non destructives sans validation
     "onboarding_done": False,  # écran de premier lancement déjà passé
 }
-
-AI_KEYRING_SERVICE = "Odoo Database Manager - AI"
-
 
 def _config_path() -> str:
     return os.path.expanduser("~/Library/Application Support/Odoo Database Manager/config.json")
@@ -309,51 +301,6 @@ def detect_all_paths() -> dict:
     return result
 
 
-def get_ai_mode() -> str:
-    """Mode IA choisi : '' (aucun), 'api_key' ou 'claude_cli'."""
-    return (_load_config().get("ai_mode") or "").strip()
-
-
-def save_ai_mode(mode: str) -> bool:
-    return _save_config({"ai_mode": (mode or "").strip()})
-
-
-def get_ai_api_provider() -> str:
-    """Provider utilisé en mode clé API : anthropic, openai ou gemini."""
-    return (_load_config().get("ai_api_provider") or _DEFAULTS["ai_api_provider"]).strip()
-
-
-def save_ai_api_provider(provider: str) -> bool:
-    return _save_config({"ai_api_provider": (provider or "").strip()})
-
-
-def get_ai_validated() -> bool:
-    """True si le mode IA courant a été testé avec succès."""
-    return bool(_load_config().get("ai_validated", False))
-
-
-def save_ai_validated(validated: bool) -> bool:
-    return _save_config({"ai_validated": bool(validated)})
-
-
-def get_ai_model() -> str:
-    """Modèle employé par l'assistant (alias Claude Code : sonnet, opus, haiku…)."""
-    return (_load_config().get("ai_model") or _DEFAULTS["ai_model"]).strip()
-
-
-def save_ai_model(model: str) -> bool:
-    return _save_config({"ai_model": (model or "sonnet").strip()})
-
-
-def get_ai_auto_run() -> bool:
-    """True si l'assistant exécute les actions non destructives sans demander."""
-    return bool(_load_config().get("ai_auto_run", False))
-
-
-def save_ai_auto_run(enabled: bool) -> bool:
-    return _save_config({"ai_auto_run": bool(enabled)})
-
-
 def get_onboarding_done() -> bool:
     """True si l'écran de premier lancement a déjà été passé."""
     return bool(_load_config().get("onboarding_done", False))
@@ -361,33 +308,6 @@ def get_onboarding_done() -> bool:
 
 def save_onboarding_done(done: bool) -> bool:
     return _save_config({"onboarding_done": bool(done)})
-
-
-def get_ai_api_key(provider: str) -> str:
-    """Clé API stockée dans le Keychain macOS (jamais dans config.json)."""
-    try:
-        import keyring
-        return keyring.get_password(AI_KEYRING_SERVICE, provider) or ""
-    except Exception:
-        return ""
-
-
-def save_ai_api_key(provider: str, api_key: str) -> bool:
-    try:
-        import keyring
-        keyring.set_password(AI_KEYRING_SERVICE, provider, api_key)
-        return True
-    except Exception:
-        return False
-
-
-def delete_ai_api_key(provider: str) -> bool:
-    try:
-        import keyring
-        keyring.delete_password(AI_KEYRING_SERVICE, provider)
-        return True
-    except Exception:
-        return False
 
 
 def get_pyenv_for_branch(branch: str) -> str:

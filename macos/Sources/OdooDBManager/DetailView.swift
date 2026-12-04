@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DetailTab: String, CaseIterable, Identifiable {
-    case overview = "Overview", modules = "Modules", logs = "Logs", history = "History", terminal = "Terminal", translate = "Translate"
+    case overview = "Overview", modules = "Modules", logs = "Logs", history = "History", terminal = "Terminal", translate = "Translations"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -21,7 +21,7 @@ struct DetailView: View {
     let name: String
     @ViewState private var info: DBInfo?
     @ViewState private var error: String?
-    @ViewState private var tab: DetailTab = DevSnapshot.tab ?? .overview
+    @ViewState private var tab: DetailTab = .overview
     @ViewState private var loading = false
 
     var body: some View {

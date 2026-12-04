@@ -34,7 +34,7 @@ struct NewDatabaseSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New Database").font(.title2.weight(.semibold))
-                    Text("Agents do the same with `odoodb create`.").font(.caption).foregroundStyle(.secondary)
+                    Text("Same as `odoodb create`.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }

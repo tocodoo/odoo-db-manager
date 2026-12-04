@@ -12,7 +12,7 @@ struct SettingsView: View {
     @ViewState private var terminal = "Warp"
     @ViewState private var port = "8069"
     @ViewState private var saved = false
-    @ViewState private var devTab = DevSnapshot.sheet == "agents" ? 2 : 0
+    @ViewState private var devTab = 0
 
     var body: some View {
         TabView(selection: $devTab) {
@@ -42,9 +42,6 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }.tag(1)
-
-            AgentsSettings()
-                .tabItem { Label("Agents", systemImage: "sparkles") }.tag(2)
         }
         .frame(width: 640, height: 600)
         .task { await load() }
@@ -90,62 +87,5 @@ struct SettingsView: View {
             try? await Task.sleep(for: .seconds(2))
             withAnimation { saved = false }
         }
-    }
-}
-
-struct AgentsSettings: View {
-    @ViewState private var skill = false
-    @ViewState private var cli = false
-
-    private var skillPath: String { NSHomeDirectory() + "/.claude/skills/odoo-db/SKILL.md" }
-    private var cliPath: String { NSHomeDirectory() + "/.local/bin/odoodb" }
-
-    var body: some View {
-        Form {
-            Section {
-                Text("This app is a monitor. Creating, starting and repairing databases is done by the `odoodb` command, which every Claude agent knows how to use.")
-                    .foregroundStyle(.secondary)
-            }
-            Section("Installed for agents") {
-                status("odoodb command", cli, cliPath)
-                status("Claude Code skill", skill, skillPath)
-            }
-            Section("Try it") {
-                Text("In any Claude Code session:").foregroundStyle(.secondary)
-                Text("“Create an Odoo 19 database with website and my_module from ~/odoo/psbe-custom, then start it.”")
-                Text("“The database bike won't start, fix it.”")
-            }
-            Section {
-                HStack {
-                    Spacer()
-                    Button("Install / Repair") {
-                        let p = Process()
-                        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-                        p.arguments = [CLI.repo.appendingPathComponent("agent/install-agent.sh").path]
-                        p.currentDirectoryURL = CLI.repo
-                        try? p.run()
-                        p.waitUntilExit()
-                        check()
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear(perform: check)
-    }
-
-    private func status(_ title: String, _ ok: Bool, _ path: String) -> some View {
-        LabeledContent(title) {
-            HStack(spacing: 6) {
-                Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(ok ? .green : .secondary)
-                Text(ok ? path.replacingOccurrences(of: NSHomeDirectory(), with: "~") : "not installed")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func check() {
-        skill = FileManager.default.fileExists(atPath: skillPath)
-        cli = FileManager.default.fileExists(atPath: cliPath)
     }
 }
