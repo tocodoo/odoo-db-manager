@@ -108,7 +108,7 @@ echo "… installing dependencies"
 "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -r requirements.txt
 ok "Dependencies installed"
 
-# 5. The odoodb command
+# 5. The odoodb command and its Claude Code skill
 bash "$HERE/install-cli.sh"
 
 # 6. The native app (SwiftUI). GitHub builds it with Xcode for every change of macos/ (workflow "app"):

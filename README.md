@@ -42,6 +42,7 @@ That's it. Running the same line again repairs or updates everything.
 | **Python 3.10+** | Homebrew if you have it, otherwise python.org (signature checked), if missing |
 | **The clone** | this repository in `~/odoodbmanager` (`ODOO_DB_MANAGER_DIR` to change it), with a Python environment in `venv/` |
 | **`odoodb`** | `~/.local/bin/odoodb`, the command the app uses |
+| **Claude Code skill** | `~/.claude/skills/odoo-db` (a link to `agent/skills/odoo-db` in the clone): explains the `odoodb` command to Claude Code sessions |
 | **The app** | built from `macos/`, installed in `/Applications` (or `~/Applications` without admin rights) |
 
 Your settings stay in `~/Library/Application Support/Odoo Database Manager/config.json`, your launch scripts where they are.
@@ -56,7 +57,7 @@ Paste the install line again: it replaces the old app. The web interface and the
 git clone https://github.com/tocodoo/odoo-db-manager.git && cd odoo-db-manager
 ./install.sh                  # everything, as above, but runs this clone
 macos/build.sh                # only rebuild the app (into macos/build/)
-./install-cli.sh              # only the odoodb command
+./install-cli.sh              # only odoodb + its Claude Code skill
 ```
 
 ## The app: a monitor
@@ -124,12 +125,13 @@ Add `--json` for machine-readable output. Databases started by `odoodb` (or the 
 | `odoo_ops.py`, `config.py` | git, pyenv, PostgreSQL helpers; settings in `~/Library/Application Support/Odoo Database Manager/config.json` |
 | `toolchain.py` | what the Mac needs (`odoodb setup`, `odoodb env`): Postgres.app, clones, GitHub, pyenv environments, wkhtmltopdf |
 | `macos/` | the SwiftUI app (Swift package, built with the Command Line Tools: `macos/build.sh`). It only calls `odoodb --json`. |
-| `install-cli.sh` | installs the `odoodb` command |
+| `install-cli.sh` | installs the `odoodb` command and its Claude Code skill |
+| `agent/skills/odoo-db` | the Claude Code skill: how to use `odoodb` |
 
 To uninstall:
 
 ```bash
-rm -rf "/Applications/Odoo Database Manager.app" ~/odoodbmanager ~/.local/bin/odoodb
+rm -rf "/Applications/Odoo Database Manager.app" ~/odoodbmanager ~/.local/bin/odoodb ~/.claude/skills/odoo-db
 # and the line ending with "# odoodb" in ~/.zprofile
 ```
 

@@ -1,7 +1,6 @@
 #!/bin/bash
-# Installs the `odoodb` command (~/.local/bin/odoodb, runs this clone).
-# No AI integration: also removes the Claude Code skill and the Claude Desktop MCP server
-# that older versions installed. Safe to run again.
+# Installs the `odoodb` command (~/.local/bin/odoodb, runs this clone) and the Claude Code skill
+# that explains how to use it. No MCP server: older versions' one is removed. Safe to run again.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/venv/bin/python"
@@ -25,12 +24,13 @@ for profile in "${profiles[@]}"; do
   fi
 done
 
-# Clean up the AI integration of older versions
-SKILL="$HOME/.claude/skills/odoo-db"
-if [[ -L "$SKILL" ]] && [[ "$(readlink "$SKILL")" == */agent/skills/odoo-db ]]; then
-  rm -f "$SKILL"
-  echo "✓ Claude Code skill odoo-db removed"
-fi
+# Claude Code skill: how to use the `odoodb` command (symlink: updates with the clone)
+mkdir -p "$HOME/.claude/skills"
+rm -rf "$HOME/.claude/skills/odoo-db"
+ln -s "$HERE/agent/skills/odoo-db" "$HOME/.claude/skills/odoo-db"
+echo "✓ Claude Code skill → ~/.claude/skills/odoo-db"
+
+# Older versions installed a Claude Desktop MCP server: remove it
 DESKTOP_CFG="$HOME/Library/Application Support/Claude/claude_desktop_config.json"
 if [[ -f "$DESKTOP_CFG" ]] && grep -q '"odoo-databases"' "$DESKTOP_CFG"; then
   "$PY" - "$DESKTOP_CFG" <<'PYEOF'
