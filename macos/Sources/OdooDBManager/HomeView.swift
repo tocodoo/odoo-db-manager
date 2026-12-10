@@ -467,6 +467,7 @@ struct DatabaseMenu: View {
         Button("Copy Name") { copyToPasteboard(name) }
         Divider()
         Button("Reset…", role: .destructive) { store.confirmReset(name) }
+        Button("Recreate in Another Version…", role: .destructive) { store.recreate = RecreateTarget(db: name, series: series) }
         Button("Delete…", role: .destructive) { store.confirmDelete(name, then: onDeleted) }
     }
 }

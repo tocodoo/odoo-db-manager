@@ -90,6 +90,8 @@ final class Store {
     var setupAssistant = false
     /// Database whose launch script editor is open.
     var scriptEditor: ScriptEditorTarget?
+    /// Database the "Recreate in Another Version" sheet is open for.
+    var recreate: RecreateTarget?
     /// The New Database sheet, with the backup dropped on the window if any.
     var newDatabase: NewDatabaseRequest?
     /// Start requested while other databases run.
@@ -491,11 +493,13 @@ final class Store {
 
     /// Drops the database and recreates it fresh: same name, launch script, addons path and port, then starts it.
     @discardableResult
-    func reset(_ db: String, sameModules: Bool = false) async -> Bool {
+    func reset(_ db: String, sameModules: Bool = false, branch: String = "") async -> Bool {
         var args = ["reset", db, "--yes"]
         if sameModules { args.append("--same-modules") }
-        return await perform("Reset \(db)", db: db, busyLabel: "Resetting…", args: args) { r in
-            r.ready == true ? "\(db) recreated, up on \(r.url ?? "")" : "\(db) recreated"
+        if !branch.isEmpty { args += ["-b", branch] }
+        let what = branch.isEmpty ? "" : " in \(branch)"
+        return await perform("Reset \(db)\(what)", db: db, busyLabel: "Resetting…", args: args) { r in
+            r.ready == true ? "\(db) recreated\(what), up on \(r.url ?? "")" : "\(db) recreated\(what)"
         } != nil
     }
 

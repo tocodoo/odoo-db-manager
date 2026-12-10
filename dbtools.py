@@ -1871,9 +1871,13 @@ def installed_leaf_modules(db: str, addons: list[str]) -> list[str]:
 
 
 def reset(db: str, modules: Optional[list[str]] = None, same_modules: bool = False, start_server: bool = True,
-          switch_branch: bool = False, force: bool = False, log: Log = None, timeout: int = 1800) -> dict:
+          switch_branch: bool = False, force: bool = False, log: Log = None, timeout: int = 1800,
+          branch: str = "") -> dict:
     """Drop the database and its filestore, then create it again right away under the same name, with the
     same launch script (branch, addons path, folder), port, logs and history.
+
+    `branch`: recreate it in another version instead (its launch script moves to that branch, the repos
+    are switched to it and its Python environment is created if missing).
 
     Modules installed in the new database: `modules` if given, else the currently installed ones with
     `same_modules`, else the INSTALL_MODULES of its launch script (what it was created with), else the
@@ -1900,6 +1904,27 @@ def reset(db: str, modules: Optional[list[str]] = None, same_modules: bool = Fal
         install = installed_leaf_modules(db, addons)
     install = install or ["base"]
 
+    branch = branch_for_series(branch)
+    if branch and norm_series(branch) == norm_series(series):
+        branch = ""
+    if branch:
+        if not sc:
+            raise DBError(f"{db} has no launch script.", hint=f"Create it: `odoodb repair {db} --fix script`.",
+                          code="no_script")
+        series, switch_branch = branch, True
+        same_major = major_of(branch) == major_of(sc.get("branch") or "")
+        env = config.get_pyenv_global_env() or (sc.get("pyenv") if same_major else "") or pyenv_for_series(branch)
+        info = {**info, "series": branch, "pyenv": env}
+        import toolchain as TC
+        if not TC.env_exists(env):
+            if log:
+                log(f"→ Python environment {env} missing: creating it (a few minutes, once)")
+            res = TC.create_env(env, branch, log=log)
+            if not res["ok"]:
+                raise DBError(res["message"], code="pip")
+            if log:
+                log("✓ " + res["message"])
+
     # Checks first: a refused reset must not have dropped anything.
     _check_startable(db, {**info, "port": info.get("port") if start_server else None}, switch_branch, force, log)
 
@@ -1920,6 +1945,11 @@ def reset(db: str, modules: Optional[list[str]] = None, same_modules: bool = Fal
         shutil.rmtree(fs, ignore_errors=True)
         if log:
             log("✓ Filestore deleted")
+    if branch:
+        edit_script(db, branch=branch, pyenv=info["pyenv"])
+        sc = script_for(db)
+        if log:
+            log(f"✓ Launch script moved to {branch}")
 
     # The launch script installs its INSTALL_MODULES when the database does not exist: starting it is enough.
     # Other modules are installed by a one-shot run first, so the script (its recipe) is left untouched.

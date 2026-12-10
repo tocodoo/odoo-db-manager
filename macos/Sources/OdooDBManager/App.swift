@@ -62,6 +62,7 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) { ToastView() }
         .sheet(item: $store.scriptEditor) { t in ScriptEditorSheet(db: t.db) }
+        .sheet(item: $store.recreate) { t in RecreateSheet(target: t) }
         .sheet(item: $store.parallelStart) { r in ParallelStartSheet(request: r) }
         .sheet(item: $store.newDatabase) { r in
             NewDatabaseSheet(dropped: r.dropped) { name in path = [name] }

@@ -16,6 +16,7 @@ Every command accepts --json (machine-readable result on stdout; progress on std
   odoodb update <db> -m mod1,mod2     upgrade modules (-u)
   odoodb script <db> [--port 8070]    show or edit the launch script (branch, addons, modules, python)
   odoodb reset <db> --yes             drop it and recreate it fresh (same name, script, addons, port)
+  odoodb reset <db> --yes -b 20.0     same, in another version
   odoodb translate <db> -m mod -l fr_FR
   odoodb setup [--fix <action>]       what this Mac needs (PostgreSQL, clones, GitHub, Python envs, wkhtmltopdf)
   odoodb env list|create|install      pyenv environments of the Odoo versions
@@ -397,7 +398,7 @@ def cmd_reset(a):
                         "(same name, launch script, addons path and port).",
                         hint="Confirm with --yes.", code="confirm")
     res = T.reset(a.db, modules=_csv(a.modules), same_modules=a.same_modules, start_server=not a.no_start,
-                  switch_branch=a.switch_branch, force=a.force, log=log, timeout=a.timeout)
+                  switch_branch=a.switch_branch, force=a.force, log=log, timeout=a.timeout, branch=a.branch or "")
     if JSON:
         return res
     print(f"\n{'✓' if res.get('ok') else '✗'} {res['name']} recreated with {', '.join(res['modules'])}")
@@ -777,6 +778,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--same-modules", action="store_true", help="reinstall the modules installed now")
     s.add_argument("--no-start", action="store_true", help="initialise then stop (no server left running)")
     s.add_argument("--switch-branch", action="store_true", help="checkout the database's branch if needed")
+    s.add_argument("-b", "--branch", help="recreate it in this version instead (e.g. 20.0): moves its launch script")
     s.add_argument("--force", action="store_true", help="switch branch even if other databases run")
     s.add_argument("--timeout", type=int, default=1800)
 

@@ -90,6 +90,7 @@ odoodb logs bike --errors
 odoodb doctor bike && odoodb repair bike
 odoodb update bike -m my_module
 odoodb reset bike --yes                     # drop + recreate fresh, same name/script/addons/port
+odoodb reset bike --yes -b 20.0             # same, recreated in another version
 odoodb translate bike -m my_module -l fr_FR  # exports the .po (no translation)
 odoodb --help
 ```
