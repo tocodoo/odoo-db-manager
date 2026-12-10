@@ -921,6 +921,10 @@ def ensure_branch(branch: str, db: str = "", force: bool = False, log: Log = Non
     if log:
         log(f"→ git checkout {branch} (core + enterprise)")
     ok, msg = ops.switch_branch(str(community_path()), branch)
+    if not ok and "is checked out in the worktree" in msg:
+        raise DBError(msg.replace("Errors:\n", ""), code="worktree_busy",
+                      hint="Detach that worktree (`odoodb worktrees --detach <path>`): its files and local changes "
+                           "stay as they are, it only leaves the branch so this clone can take it.")
     if not ok:
         raise DBError(msg, hint=f"Commit or stash local changes, or fetch the branch: `git -C {community_path()} fetch origin {branch}`.",
                       code="git")
@@ -1212,6 +1216,23 @@ def _prepare_parallel(db: str, info: dict, core_branch: str, ent_branch: str, py
         where = f"worktree {wt['key']}" if wt else "the main checkout"
         log(f"✓ Alongside on port {port}, code from {where}, Python {pyenv or 'default'}")
     return script, pyenv, f"http://{parallel_host(db)}:{port}", wt
+
+
+def detach_worktree(path: str) -> dict:
+    """Frees the branch held by another worktree of the core or enterprise clone (git allows a branch in one
+    worktree only): `git checkout --detach` there, which keeps its files and local changes as they are."""
+    target = Path(path).expanduser().resolve()
+    for repo in (community_path(), ops._effective_enterprise_path()):
+        if not repo or not Path(repo).is_dir():
+            continue
+        _, out, _ = _run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], timeout=60)
+        paths = [Path(l[9:]).resolve() for l in out.splitlines() if l.startswith("worktree ")]
+        if target in paths[1:]:  # the first one is the clone itself
+            code, out, err = _run(["git", "-C", str(target), "checkout", "--detach"], timeout=120)
+            if code != 0:
+                raise DBError(f"git checkout --detach failed: {(err or out).strip()[-300:]}", code="git")
+            return {"ok": True, "path": str(target), "message": f"Worktree {target} detached (its files are unchanged)."}
+    raise DBError(f"{target} is not a worktree of the core or enterprise clone.", code="bad_args")
 
 
 def worktrees() -> dict:

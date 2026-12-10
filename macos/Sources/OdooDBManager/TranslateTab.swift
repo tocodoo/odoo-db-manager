@@ -142,6 +142,19 @@ struct JobConsole: View {
                     Button("Reveal") { reveal(p) }.controlSize(.small)
                 }
             }
+            if job.state == .failure, let fix = job.fix {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(fix.title).font(.callout.weight(.semibold))
+                    Text(fix.message.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n"))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(fix.actionLabel) { job.fix = nil; fix.action() }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .tint(fix.destructive ? .red : .accentColor)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {

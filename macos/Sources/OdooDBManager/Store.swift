@@ -14,6 +14,8 @@ final class Job: Identifiable {
     var state: State = .running
     var message: String = ""
     var resultPath: String?
+    /// What fixes a failure, shown under it (explanation + button) where the job is displayed.
+    var fix: Confirmation?
     let started = Date()
 
     init(title: String, db: String?) {
@@ -222,7 +224,7 @@ final class Store {
         } catch let e as CLIError {
             job.state = .failure
             job.message = [e.error, e.hint].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-            handle(e, title: title, db: db, args: args, success: success)
+            handle(e, title: title, db: db, args: args, job: job, onJob: onJob, success: success)
         } catch {
             job.state = .failure
             job.message = error.localizedDescription
@@ -231,11 +233,33 @@ final class Store {
         return nil
     }
 
-    private func handle(_ e: CLIError, title: String, db: String?, args: [String], success: @escaping (ActionResult) -> String) {
+    private func handle(_ e: CLIError, title: String, db: String?, args: [String], job: Job,
+                        onJob: ((Job) -> Void)?, success: @escaping (ActionResult) -> String) {
         let retry: (String) -> Void = { flag in
-            Task { await self.perform(title, db: db, args: args + [flag], success: success) }
+            Task { await self.perform(title, db: db, args: args + [flag], onJob: onJob, success: success) }
+        }
+        // A job shown in a sheet (onJob) gets the fix under its error; elsewhere it is asked right away.
+        var confirmation: Confirmation? {
+            get { job.fix }
+            set { job.fix = newValue; if onJob == nil { self.confirmation = newValue } }
         }
         switch e.code {
+        case "worktree_busy":
+            let path = e.error.components(separatedBy: "worktree '").dropFirst().first?.components(separatedBy: "'").first ?? ""
+            confirmation = Confirmation(
+                title: "Detach the other worktree?",
+                message: e.error + "\n\nGit lets a branch be checked out in one place only. Detaching runs "
+                    + "`git checkout --detach` in \(path.replacingOccurrences(of: NSHomeDirectory(), with: "~")): "
+                    + "its files and uncommitted changes stay exactly as they are, it just stops being on the branch "
+                    + "(run `git switch <branch>` there to go back). Then this action is retried.",
+                actionLabel: "Detach & Retry") {
+                    Task {
+                        if await self.perform("Detach worktree", db: nil, args: ["worktrees", "--detach", path],
+                                              success: { r in r.message ?? "Worktree detached" }) != nil {
+                            await self.perform(title, db: db, args: args, onJob: onJob, success: success)
+                        }
+                    }
+                }
         case "branch_mismatch":
             confirmation = Confirmation(
                 title: "Switch branch?", message: e.error + "\n\ncore and enterprise will be checked out on the database's branch.",
@@ -249,7 +273,7 @@ final class Store {
                     Task {
                         if await self.perform("Python environment for \(db)", db: db, busyLabel: "Installing Python…",
                                               args: ["repair", db, "--fix", "env"], success: { r in r.message ?? "Environment ready" }) != nil {
-                            await self.perform(title, db: db, args: args, success: success)
+                            await self.perform(title, db: db, args: args, onJob: onJob, success: success)
                         }
                     }
                 }

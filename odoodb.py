@@ -213,6 +213,12 @@ def cmd_parallel(a):
 
 
 def cmd_worktrees(a):
+    if a.detach:
+        res = T.detach_worktree(a.detach)
+        if JSON:
+            return res
+        print(res["message"])
+        return
     if a.gc:
         notes = T.parallel_gc(log=log)
         res = {"ok": True, "removed": notes, **T.worktrees()}
@@ -698,6 +704,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = add("worktrees", cmd_worktrees, "temporary worktrees of the databases running alongside")
     s.add_argument("--gc", action="store_true", help="remove the ones no running database uses")
+    s.add_argument("--detach", metavar="PATH",
+                   help="detach another worktree of core/enterprise that holds a branch (files kept)")
 
     s = add("stop", cmd_stop, "stop a database")
     s.add_argument("db", nargs="?")

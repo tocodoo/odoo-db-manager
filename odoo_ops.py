@@ -279,6 +279,16 @@ def switch_branch(odoo_path: str, branch: str) -> tuple[bool, str]:
             errors.append(f"{name}: {fetch_error}")
             continue
         code, out, err = run_cmd(["git", "checkout", branch], cwd=str(path))
+        if code != 0 and "already used by worktree at" in (err or out):
+            # Another worktree of this clone holds the branch (git allows a branch in one worktree only).
+            # A clean one is detached on the same commit: its files stay as they are, and the branch is free.
+            m = re.search(r"already used by worktree at '([^']+)'", err or out)
+            other = m.group(1) if m else ""
+            _, dirty, _ = run_cmd(["git", "status", "--porcelain", "--untracked-files=no"], cwd=other) if other else (1, "?", "")
+            if other and not dirty.strip() and run_cmd(["git", "checkout", "--detach"], cwd=other)[0] == 0:
+                code, out, err = run_cmd(["git", "checkout", branch], cwd=str(path))
+            else:
+                err = f"{branch} is checked out in the worktree '{other or '?'}', which has local changes."
         if code != 0:
             errors.append(f"{name}: {err or out}")
     if errors:
