@@ -213,6 +213,26 @@ final class Store {
             if res.ok == false {
                 job.state = .failure
                 job.message = res.failureText + (res.hint.map { $0.isEmpty ? "" : "\n" + $0 } ?? "")
+                if res.code == "pg_superuser" {
+                    let fix = Confirmation(
+                        title: "Remove the superuser right?",
+                        message: job.message + "\n\nOdoo 20 and later stop at startup when their PostgreSQL role is a "
+                            + "superuser. The role keeps CREATEDB, which is all odoodb needs: your databases belong to it, "
+                            + "older versions keep working. It is changed as the postgres role, pgvector is added for "
+                            + "new databases (AI module), then this action is retried.",
+                        actionLabel: "Remove & Retry") {
+                            Task {
+                                if await self.perform("Remove superuser", db: nil, args: ["setup", "--fix", "pg-nosuperuser"],
+                                                      success: { r in r.message ?? "Done" }) != nil {
+                                    await self.perform(title, db: db, args: args, onJob: onJob, success: success)
+                                }
+                            }
+                        }
+                    job.fix = fix
+                    if onJob == nil { confirmation = fix }
+                    if bulkDepth == 0 { Task { await refresh() } }
+                    return nil
+                }
                 show(job.message, error: true)
                 if bulkDepth == 0 { Task { await refresh() } }
                 return nil

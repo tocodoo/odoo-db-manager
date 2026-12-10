@@ -1503,6 +1503,10 @@ def wait_ready(db: str, proc: Optional[subprocess.Popen], timeout: int, log: Log
                 return {"ready": True, "message": "Odoo is up.", "errors": errors[-10:]}
         if proc is not None and proc.poll() is not None:
             tail = read_log(db, lines=40)["lines"]
+            if any("cannot run with superuser role" in l for l in tail):
+                return {"ok": False, "ready": False, "exit_code": proc.returncode, "code": "pg_superuser",
+                        "error": "Odoo 20+ refuses to run as a PostgreSQL superuser role.", "log_tail": tail,
+                        "hint": "Remove that right (keeps CREATEDB): `odoodb setup --fix pg-nosuperuser`."}
             return {"ok": False, "ready": False, "exit_code": proc.returncode,
                     "error": "Odoo exited during startup.", "errors": errors[-10:], "log_tail": tail,
                     "hint": f"Read the log (`odoodb logs {db}`), then `odoodb doctor {db}`."}

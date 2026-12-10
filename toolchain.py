@@ -170,6 +170,49 @@ def _postmaster() -> Optional[tuple[str, str]]:
     return (mine[0]["binary"], mine[0]["data"]) if mine else None
 
 
+def pg_role_status() -> dict:
+    """The PostgreSQL role odoodb connects as, whether it is a superuser (Odoo 20+ refuses to run as one),
+    and the other superusers that can remove that right."""
+    ok, rows = T.psql("postgres", "SELECT rolname, rolsuper, rolname = current_user FROM pg_roles "
+                                  "WHERE rolsuper AND rolcanlogin OR rolname = current_user", timeout=8)
+    if not ok:
+        return {"ok": False}
+    me = next((r for r in rows if r[2] == "t"), None)
+    return {"ok": True, "role": me[0] if me else "", "superuser": bool(me and me[1] == "t"),
+            "others": [r[0] for r in rows if r[1] == "t" and r[2] != "t"]}
+
+
+def pg_remove_superuser(log: Log = None) -> str:
+    """Odoo 20+ exits when its role is a PostgreSQL superuser: keeps CREATEDB (all odoodb needs, the databases
+    are owned by this role) and removes SUPERUSER, connected as another superuser. pgvector (the AI module, an
+    untrusted extension only a superuser can create) is added to template1 first, so new databases have it."""
+    st = pg_role_status()
+    if not st.get("ok"):
+        raise T.DBError("Cannot reach PostgreSQL.", code="postgres_down")
+    role = st["role"]
+    if not st["superuser"]:
+        return f"The role {role} is not a superuser: nothing to do."
+    if not st["others"]:
+        raise T.DBError(f"{role} is the only PostgreSQL superuser: removing its right would leave none.",
+                        hint=f"Create another one first: createuser -s postgres", code="pg_role")
+    admin = "postgres" if "postgres" in st["others"] else st["others"][0]
+    psql = ops._find_psql()
+    code, _, _ = T._run([psql, "-X", "-U", admin, "-d", "template1", "-c", "CREATE EXTENSION IF NOT EXISTS vector"],
+                        timeout=30)
+    if log:
+        log("✓ pgvector added to template1 (new databases get it)" if code == 0 else
+            "⚠ pgvector is not available: the AI module will run without it")
+    # A superuser reads every catalog: some installs revoke PUBLIC access to these (hardening), which the
+    # role then needs explicitly (database list, open connections, template1).
+    grants = (f'GRANT SELECT ON pg_catalog.pg_database, pg_catalog.pg_stat_activity TO "{role}"; '
+              f'GRANT CONNECT ON DATABASE template1 TO "{role}"; ')
+    code, out, err = T._run([psql, "-X", "-U", admin, "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+                             "-c", grants + f'ALTER ROLE "{role}" WITH NOSUPERUSER CREATEDB'], timeout=30)
+    if code != 0:
+        raise T.DBError(f"ALTER ROLE failed: {(err or out).strip()[-300:]}", code="pg_role")
+    return f"The role {role} is no longer a superuser (it keeps CREATEDB); undo with: psql -U {admin} -d postgres -c 'ALTER ROLE \"{role}\" SUPERUSER'"
+
+
 def postgres_restart(log: Log = None) -> str:
     """Restart of the running server with its own options, closing its sessions (Odoo servers reconnect).
     Ends a shutdown stuck waiting for open connections. Fast mode, then immediate if fast does not finish."""
@@ -979,6 +1022,17 @@ def setup_status(network: bool = True) -> dict:
                                "click Initialize in its window.", "postgres-install", "Install Postgres.app",
                                blocking=True))
 
+        if pg["reachable"]:
+            role = pg_role_status()
+            if role.get("superuser"):
+                items.append(_item(
+                    "pgrole", "PostgreSQL", f"Role {role['role']} is a superuser", "warning",
+                    "Odoo 20 and later refuse to run as a PostgreSQL superuser. Removing the right keeps CREATEDB, "
+                    "which is all odoodb needs (the databases belong to this role)"
+                    + (f"; it is done as {role['others'][0]}." if role["others"] else
+                       ": create another superuser first (createuser -s postgres)."),
+                    "pg-nosuperuser" if role["others"] else "", "Remove Superuser" if role["others"] else ""))
+
         gh = f_gh.result()
         for kind, path in (("community", comm), ("enterprise", ent or _repo_target("enterprise"))):
             title = "Odoo community" if kind == "community" else "Odoo enterprise"
@@ -1080,6 +1134,7 @@ ACTIONS = {
     "postgres-install": "Install Postgres.app (latest PostgreSQL) and open it",
     "postgres-start": "Start PostgreSQL (Postgres.app or Homebrew)",
     "postgres-restart": "Fast restart of PostgreSQL (ends a shutdown stuck on open connections)",
+    "pg-nosuperuser": "Remove SUPERUSER from the PostgreSQL role (Odoo 20+ refuses it), keep CREATEDB",
     "clone:community": "Clone odoo/odoo into the community path",
     "clone:enterprise": "Clone odoo/enterprise into the enterprise path",
     "locate:community": "Use an existing odoo/odoo folder (--path <folder>)",
@@ -1103,6 +1158,8 @@ def run_action(action: str, log: Log = None, path: str = "") -> dict:
         msg = postgres_start(log)
     elif kind == "postgres-restart":
         msg = postgres_restart(log)
+    elif kind == "pg-nosuperuser":
+        msg = pg_remove_superuser(log)
     elif kind == "clone":
         msg = clone_repo(arg, log=log)
     elif kind == "locate":
